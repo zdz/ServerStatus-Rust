@@ -24,9 +24,7 @@ tonic-prost="0.14.3"
 [target.'cfg(not(target_env = "msvc"))'.build-dependencies]
 chrono = "0.4.43"
 protobuf-src = "2.1.1"
-prost-build = "0.14.3"
 
 [build-dependencies]
 chrono = "0.4.43"
-tonic-build = "0.14.3"
 tonic-prost-build="0.14.3"

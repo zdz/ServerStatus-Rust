@@ -2550,7 +2550,6 @@ dependencies = [
  "clap",
  "fastrand",
  "hyper",
- "lazy_static",
  "log",
  "md5",
  "once_cell",
@@ -2560,7 +2559,6 @@ dependencies = [
  "regex",
  "reqwest",
  "rustls",
- "rustls-native-certs",
  "serde",
  "serde_json",
  "stat_common",
@@ -2568,12 +2566,9 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tonic",
- "tonic-build",
  "tonic-prost",
- "tonic-prost-build",
  "tower",
  "url",
- "webpki-roots",
 ]
 
 [[package]]
@@ -2583,11 +2578,9 @@ dependencies = [
  "bytes",
  "chrono",
  "prost",
- "prost-build",
  "protobuf-src",
  "serde",
  "tonic",
- "tonic-build",
  "tonic-prost",
  "tonic-prost-build",
 ]
@@ -2597,7 +2590,6 @@ name = "stat_server"
 version = "1.8.3"
 dependencies = [
  "anyhow",
- "async-trait",
  "axum",
  "axum-extra",
  "bytes",
@@ -2606,10 +2598,8 @@ dependencies = [
  "futures-util",
  "hyper",
  "jsonwebtoken",
- "lazy_static",
  "lettre",
  "log",
- "md5",
  "mime_guess",
  "minijinja",
  "once_cell",
@@ -2628,7 +2618,6 @@ dependencies = [
  "toml",
  "tonic",
  "tonic-prost",
- "tonic-prost-build",
  "tower-http",
  "url",
  "uuid",
