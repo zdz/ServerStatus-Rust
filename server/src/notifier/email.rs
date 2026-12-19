@@ -6,7 +6,7 @@ use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
 };
 use log::{error, info};
-use minijinja::context;
+use minijinja::{context, value::Serde};
 use serde::{Deserialize, Serialize};
 
 use crate::jinja::{add_template, render_template};
@@ -96,7 +96,7 @@ impl crate::notifier::Notifier for Email {
         render_template(
             self.kind(),
             get_tag(e),
-            context!(host => stat, config => self.config, ip_info => stat.ip_info, sys_info => stat.sys_info),
+            context!(host => Serde(stat), config => Serde(&self.config), ip_info => Serde(&stat.ip_info), sys_info => Serde(&stat.sys_info)),
             true,
         )
         .map(|content| match *e {

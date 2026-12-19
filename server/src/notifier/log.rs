@@ -1,7 +1,7 @@
 #![deny(warnings)]
 use anyhow::Result;
 use chrono::Local;
-use minijinja::context;
+use minijinja::{context, value::Serde};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -86,7 +86,7 @@ impl crate::notifier::Notifier for Log {
         render_template(
             self.kind(),
             "tpl",
-            context!(event => e, host => stat, config => self.config, ip_info => stat.ip_info, sys_info => stat.sys_info),
+            context!(event => Serde(e), host => Serde(stat), config => Serde(&self.config), ip_info => Serde(&stat.ip_info), sys_info => Serde(&stat.sys_info)),
             true,
         )
         .map(|content| self.send_notify(content).unwrap())

@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use minijinja::context;
+use minijinja::{context, value::Serde};
 use prettytable::Table;
 use prost::Message;
 use serde_json::{json, Value};
@@ -268,7 +268,7 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
 fn render_jinja_ht_tpl(tag: &'static str) -> Response {
     let o = G_STATS_MGR.get().unwrap().get_all_info().unwrap();
 
-    jinja::render_template(KIND, tag, context!(resp => &o), false)
+    jinja::render_template(KIND, tag, context!(resp => Serde(&o)), false)
         .map(|contents| {
             //
             ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], contents).into_response()
