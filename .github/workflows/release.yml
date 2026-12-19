@@ -34,8 +34,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          # Pinned to rust-version / the Dockerfile. Installing a named version
+          # also avoids updating the "stable" toolchain preinstalled in the
+          # rust-musl-cross image, which fails there and leaves rustc 1.96.
+          toolchain: "1.100"
           targets: ${{ matrix.platform.target }}
 
       - name: Build python wheels - server
@@ -140,8 +144,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
         with:
+          # Pinned to rust-version / the Dockerfile. Installing a named version
+          # also avoids updating the "stable" toolchain preinstalled in the
+          # rust-musl-cross image, which fails there and leaves rustc 1.96.
+          toolchain: "1.100"
           targets: ${{ matrix.platform.target }}
 
       - name: Install packages
@@ -300,8 +308,12 @@ jobs:
         run: choco install protoc --no-progress
         shell: bash
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          # Pinned to rust-version / the Dockerfile. Installing a named version
+          # also avoids updating the "stable" toolchain preinstalled in the
+          # rust-musl-cross image, which fails there and leaves rustc 1.96.
+          toolchain: "1.100"
           targets: ${{ matrix.platform.target }}
 
       # https://blog.rust-lang.org/2023/01/09/android-ndk-update-r25.html

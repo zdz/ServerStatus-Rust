@@ -3,7 +3,8 @@ FROM rust:1.100-alpine AS builder
 WORKDIR /app
 COPY ./ /app
 
-RUN apk add --no-cache musl-dev git cmake make g++
+# linux-headers: protobuf-src builds abseil, which includes <linux/futex.h>
+RUN apk add --no-cache musl-dev linux-headers git cmake make g++
 RUN cargo build --release --bin stat_server
 RUN strip /app/target/release/stat_server
 
