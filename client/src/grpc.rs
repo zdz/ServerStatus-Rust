@@ -20,12 +20,15 @@ async fn connect_with_retry(endpoint: &Endpoint) -> anyhow::Result<Channel> {
         match endpoint.connect().await {
             Ok(channel) => return Ok(channel),
             Err(err) => {
+                // tonic's Display is just "transport error"; show the cause
+                // chain (e.g. "invalid peer certificate: UnknownIssuer").
+                let err = anyhow::Error::from(err);
                 if retries >= MAX_CONNECT_RETRIES {
-                    return Err(err.into());
+                    return Err(err);
                 }
                 retries += 1;
                 let delay = connect_retry_delay(retries);
-                eprintln!("gRPC connect failed ({err}), retrying in {delay:?}...");
+                eprintln!("gRPC connect failed ({err:#}), retrying in {delay:?}...");
                 tokio::time::sleep(delay).await;
             }
         }
@@ -67,8 +70,10 @@ pub async fn report(args: &Args, stat_base: &mut StatRequest) -> anyhow::Result<
 
         Channel::from_shared(addr)?.tls_config(tls_config)?
     } else if addr.starts_with("https://") {
-        // TLS
-        let tls_config = ClientTlsConfig::new();
+        // TLS against a public CA (e.g. behind Cloudflare). tonic >= 0.12 ships
+        // no trust anchors by default: use the bundled Mozilla roots, as 1.8.1
+        // did, so it also works where the system has no CA bundle (OpenWrt).
+        let tls_config = ClientTlsConfig::new().with_webpki_roots();
         Channel::from_shared(addr)?.tls_config(tls_config)?
     } else {
         Channel::from_shared(addr)?
