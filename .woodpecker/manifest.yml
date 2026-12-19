@@ -1,0 +1,36 @@
+# Runs after both architectures have pushed their images, then publishes
+# the multi-arch tags (same as the old .drone.manifest.tmpl):
+#   push to default branch -> idoge/stat_server:latest
+#   tag v1.8.3             -> idoge/stat_server:1.8.3, 1.8, 1, latest
+depends_on:
+  - build
+
+labels:
+  platform: linux/amd64
+
+when:
+  - event: push
+    branch: ${CI_REPO_DEFAULT_BRANCH}
+  - event: tag
+
+steps:
+  - name: manifest
+    image: mplatform/manifest-tool:alpine-v2.2.3
+    environment: &docker-credentials
+      DOCKER_USERNAME:
+        from_secret: docker_username
+      DOCKER_PASSWORD:
+        from_secret: docker_password
+    commands:
+      - sh scripts/ci/manifest.sh publish
+    when:
+      - event: push
+        branch: ${CI_REPO_DEFAULT_BRANCH}
+
+  - name: manifest-release
+    image: mplatform/manifest-tool:alpine-v2.2.3
+    environment: *docker-credentials
+    commands:
+      - sh scripts/ci/manifest.sh release
+    when:
+      - event: tag
