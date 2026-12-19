@@ -352,6 +352,11 @@ async fn refresh_ip_info(args: &Args) {
 #[tokio::main]
 async fn main() -> Result<()> {
     pretty_env_logger::init();
+    // ring is the only rustls backend (reqwest is built with rustls-no-provider).
+    // Deprecated since rustls 0.23.48 only because ring has no post-quantum
+    // key exchange. Err only means a provider is already installed.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let mut args = Args::parse();
     args.iface.retain(|e| !e.trim().is_empty());
     args.exclude_iface.retain(|e| !e.trim().is_empty());

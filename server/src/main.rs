@@ -28,6 +28,7 @@ use tower_http::cors::{Any, CorsLayer};
 mod assets;
 mod auth;
 mod config;
+mod crypto;
 mod grpc;
 mod http;
 mod jinja;
@@ -105,6 +106,7 @@ pub async fn shutdown_signal() {
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     pretty_env_logger::init();
+    crypto::install_providers();
     let args = Args::parse();
 
     eprintln!("✨ {} {}", env!("CARGO_BIN_NAME"), env!("APP_VERSION"));
