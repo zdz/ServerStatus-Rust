@@ -30,8 +30,8 @@ jobs:
           - target: "aarch64-apple-darwin"
           - target: "x86_64-apple-darwin"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
@@ -54,7 +54,7 @@ jobs:
           sccache: "true"
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.platform.target }}
           path: target/wheels/stat*.whl
@@ -72,7 +72,7 @@ jobs:
       - name: Compress binaries
         # Upx may not support some platforms. Ignore the errors
         continue-on-error: true
-        uses: svenstaro/upx-action@v2
+        uses: svenstaro/upx-action@v3
         with:
           strip: false
           args: -q --best --lzma
@@ -80,7 +80,7 @@ jobs:
             target/${{ matrix.platform.target }}/release/stat_server
             target/${{ matrix.platform.target }}/release/stat_client
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ServerStatusRust-${{ matrix.platform.target }}
           path: |
@@ -110,7 +110,7 @@ jobs:
             stat_client
 
       - name: Upload binaries to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
@@ -138,7 +138,7 @@ jobs:
     container:
       image: docker://ghcr.io/rust-cross/rust-musl-cross:${{ matrix.platform.target }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -184,19 +184,19 @@ jobs:
           cargo generate-rpm -p client --target=${{ matrix.platform.target }}
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.platform.target }}
           path: target/wheels/stat*.whl
           if-no-files-found: error
       - name: Upload deb artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform.target }}-deb
           path: target/${{ matrix.platform.target }}/debian/stat*.deb
           if-no-files-found: error
       - name: Upload RPM artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.platform.target }}-rpm
           path: target/${{ matrix.platform.target }}/generate-rpm/stat*.rpm
@@ -214,7 +214,7 @@ jobs:
       - name: Compress binaries
         # Upx may not support some platforms. Ignore the errors
         continue-on-error: true
-        uses: svenstaro/upx-action@v2
+        uses: svenstaro/upx-action@v3
         with:
           strip: false
           args: -q --best --lzma
@@ -222,7 +222,7 @@ jobs:
             target/${{ matrix.platform.target }}/release/stat_server
             target/${{ matrix.platform.target }}/release/stat_client
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ServerStatusRust-${{ matrix.platform.target }}
           path: |
@@ -254,7 +254,7 @@ jobs:
             stat_client.service
 
       - name: Upload binaries to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
@@ -292,7 +292,7 @@ jobs:
             use-cross: false
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # protobuf-src builds protoc from source on every target except msvc
       - name: Install Protoc (Windows)
@@ -345,7 +345,7 @@ jobs:
       - name: Compress binaries
         # Upx may not support some platforms. Ignore the errors
         continue-on-error: true
-        uses: svenstaro/upx-action@v2
+        uses: svenstaro/upx-action@v3
         with:
           strip: false
           args: -q --best --lzma
@@ -353,7 +353,7 @@ jobs:
             target/${{ matrix.platform.target }}/release/stat_server${{ matrix.platform.suffix }}
             target/${{ matrix.platform.target }}/release/stat_client${{ matrix.platform.suffix }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ServerStatus-${{ matrix.platform.target }}
           path: |
@@ -408,7 +408,7 @@ jobs:
             stat_client${{ matrix.platform.suffix }}
 
       - name: Upload binaries to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
@@ -426,11 +426,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [linux, macos]
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: wheels-*
           merge-multiple: true
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Publish to PyPI
