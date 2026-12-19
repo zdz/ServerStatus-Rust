@@ -6,7 +6,7 @@ version = "1.8.2"
 rust-version = "1.100"
 
 authors = ["doge <doge.py@gmail.com>"]
-categories = ["monitoring-tools"]
+categories = ["command-line-utilities", "network-programming"]
 description = "A simple server monitoring tool"
 keywords = ["stat_server", "serverstatus", "monitor"]
 license = "Apache-2.0"

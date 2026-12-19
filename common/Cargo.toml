@@ -4,7 +4,7 @@ name = "stat_common"
 version = "1.1.6"
 
 authors = ["doge <doge.py@gmail.com>"]
-categories = ["monitoring-tools"]
+categories = ["command-line-utilities", "network-programming"]
 description = "A simple server monitoring tool"
 keywords = ["stat_common", "serverstatus", "monitor"]
 license = "Apache-2.0"
