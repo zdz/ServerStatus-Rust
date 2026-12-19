@@ -1,12 +1,11 @@
 #!/bin/sh
-# Build the stat_server image with Kaniko for one architecture.
+# Build the stat_server image with Kaniko for one architecture and push the
+# per-architecture release tags (<tag>-linux-<arch>). Runs on tag builds only.
 # Woodpecker traces command lines; keep credential expansion inside this script.
 set +x
 set -eu
 
-usage='Usage: kaniko.sh verify|publish|release amd64|arm64'
-mode=${1:?$usage}
-arch=${2:?$usage}
+arch=${1:?Usage: kaniko.sh amd64|arm64}
 case "$arch" in
     amd64|arm64) ;;
     *) echo "Unsupported architecture: $arch" >&2; exit 2 ;;
@@ -32,25 +31,11 @@ set -- \
 
 # Same per-architecture tags Drone's auto_tag + auto_tag_suffix produced;
 # manifest.sh combines them into the multi-arch tags.
-case "$mode" in
-    verify)
-        set -- "$@" --no-push
-        ;;
-    publish)
-        set -- "$@" --destination "$repo:linux-$arch"
-        ;;
-    release)
-        tags=$(release_tags)
-        for tag in $tags; do
-            set -- "$@" --destination "$repo:$tag-linux-$arch"
-        done
-        ;;
-    *) echo "Unsupported mode: $mode" >&2; exit 2 ;;
-esac
+for tag in $(release_tags); do
+    set -- "$@" --destination "$repo:$tag-linux-$arch"
+done
 
-if [ "$mode" != verify ]; then
-    export DOCKER_CONFIG="$kaniko_dir/.docker"
-    write_registry_auth "$DOCKER_CONFIG"
-fi
+export DOCKER_CONFIG="$kaniko_dir/.docker"
+write_registry_auth "$DOCKER_CONFIG"
 
 "$kaniko_dir/executor" "$@"

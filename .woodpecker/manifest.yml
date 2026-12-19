@@ -19,4 +19,4 @@ steps:
       DOCKER_PASSWORD:
         from_secret: docker_password
     commands:
-      - sh scripts/ci/manifest.sh release
+      - sh scripts/ci/manifest.sh

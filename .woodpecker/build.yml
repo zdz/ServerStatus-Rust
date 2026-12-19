@@ -22,4 +22,4 @@ steps:
       DOCKER_PASSWORD:
         from_secret: docker_password
     commands:
-      - /busybox/sh scripts/ci/kaniko.sh release ${ARCH}
+      - /busybox/sh scripts/ci/kaniko.sh ${ARCH}
