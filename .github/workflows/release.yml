@@ -4,13 +4,20 @@ on:
   push:
     tags:
       - "v*"
+
   workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
 
+# Release assets keep the v1.8.1 layout, which scripts/status.sh and
+# scripts/one-touch.sh download by name:
+#   server-<target>.zip, client-<target>.zip, stat-*.deb, stat_*.rpm, and the
+#   stat_server / stat_client wheels on PyPI.
+# Builds run on every trigger; uploads to the (draft) GitHub Release and to
+# PyPI only happen for tags.
+
 jobs:
-  # --- macOS 编译 ---
   macos:
     runs-on: macos-latest
     name: macos (${{ matrix.platform.target }})
@@ -24,46 +31,95 @@ jobs:
           - target: "x86_64-apple-darwin"
     steps:
       - uses: actions/checkout@v4
-      
-      - name: Install Protoc
-        run: brew install protobuf
-
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform.target }}
 
-      - name: Build release
-        run: cargo build --release --locked --target ${{ matrix.platform.target }}
+      - name: Build python wheels - server
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: server
+          target: ${{ matrix.platform.target }}
+          args: --release --strip
+          sccache: "true"
+      - name: Build python wheels - client
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: client
+          target: ${{ matrix.platform.target }}
+          args: --release --strip
+          sccache: "true"
 
-      - name: Strip & UPX
+      - name: Upload wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.platform.target }}
+          path: target/wheels/stat*.whl
+          if-no-files-found: error
+
+      - name: Strip
         continue-on-error: true
         run: |
           strip target/${{ matrix.platform.target }}/release/stat_server
           strip target/${{ matrix.platform.target }}/release/stat_client
-        shell: bash
+          cp config.toml target/${{ matrix.platform.target }}/release/
+          cp systemd/stat_server.service target/${{ matrix.platform.target }}/release/
+          cp systemd/stat_client.service target/${{ matrix.platform.target }}/release/
 
-      - name: Zip Release
-        uses: TheDoctor0/zip-release@0.7.6
+      - name: Compress binaries
+        # Upx may not support some platforms. Ignore the errors
+        continue-on-error: true
+        uses: svenstaro/upx-action@v2
         with:
-          type: zip
-          filename: ServerStatus-${{ matrix.platform.target }}.zip
-          directory: ./
+          strip: false
+          args: -q --best --lzma
+          files: |
+            target/${{ matrix.platform.target }}/release/stat_server
+            target/${{ matrix.platform.target }}/release/stat_client
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ServerStatusRust-${{ matrix.platform.target }}
           path: |
             target/${{ matrix.platform.target }}/release/stat_server
             target/${{ matrix.platform.target }}/release/stat_client
+            target/${{ matrix.platform.target }}/release/config.toml
+            target/${{ matrix.platform.target }}/release/stat_server.service
+            target/${{ matrix.platform.target }}/release/stat_client.service
+
+      - name: Zip Release - Server
+        uses: TheDoctor0/zip-release@0.7.6
+        with:
+          type: zip
+          filename: server-${{ matrix.platform.target }}.zip
+          directory: target/${{ matrix.platform.target }}/release/
+          path: |
+            stat_server
             config.toml
+
+      - name: Zip Release - Client
+        uses: TheDoctor0/zip-release@0.7.6
+        with:
+          type: zip
+          filename: client-${{ matrix.platform.target }}.zip
+          directory: target/${{ matrix.platform.target }}/release/
+          path: |
+            stat_client
 
       - name: Upload binaries to GitHub Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          tag_name: ${{ github.ref_name }}
-          files: ServerStatus-${{ matrix.platform.target }}.zip
+          files: |
+            target/${{ matrix.platform.target }}/release/server-${{ matrix.platform.target }}.zip
+            target/${{ matrix.platform.target }}/release/client-${{ matrix.platform.target }}.zip
           generate_release_notes: true
-          draft: false
+          draft: true
 
-  # --- Linux Musl 编译 ---
-  linux:
+  linux: # (x86_64, aarch64) x (pypi, deb, rpm)
     runs-on: ubuntu-latest
     name: linux (${{ matrix.platform.target }})
     permissions:
@@ -73,55 +129,142 @@ jobs:
       matrix:
         platform:
           - target: "x86_64-unknown-linux-musl"
+            client-flags: "--no-default-features --features native"
+            server-flags: ""
           - target: "aarch64-unknown-linux-musl"
+            client-flags: "--no-default-features --features native"
+            server-flags: ""
+
     container:
       image: docker://ghcr.io/rust-cross/rust-musl-cross:${{ matrix.platform.target }}
     steps:
       - uses: actions/checkout@v4
-      
-      - name: Install Protoc & Utils
-        run: |
-          apt-get update -y -qq
-          apt-get install -y -qq protobuf-compiler zip git llvm
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform.target }}
 
-      - name: Build release
-        run: cargo build --release --locked --target ${{ matrix.platform.target }}
+      - name: Install packages
+        run: |
+          apt-get update -y -qq
+          apt-get install -y -qq zip git cmake llvm
+          pip install cargo-generate-rpm cargo-deb
+          git config --global --add safe.directory "$PWD"
+          git rev-parse --short HEAD
 
-      - name: Strip & UPX
+      # wheels (also builds target/<target>/release/stat_server, stat_client)
+      - name: Build python wheels - server
+        uses: PyO3/maturin-action@v1
+        with:
+          container: off
+          manylinux: auto
+          working-directory: server
+          target: ${{ matrix.platform.target }}
+          args: --release --strip ${{ matrix.platform.server-flags }}
+          sccache: "true"
+
+      - name: Build python wheels - client
+        uses: PyO3/maturin-action@v1
+        with:
+          container: off
+          manylinux: auto
+          working-directory: client
+          target: ${{ matrix.platform.target }}
+          args: --release --strip ${{ matrix.platform.client-flags }}
+          sccache: "true"
+
+      - name: Build Debian package
+        run: |
+          cargo deb -p stat_server --target=${{ matrix.platform.target }} --no-build --no-strip
+          cargo deb -p stat_client --target=${{ matrix.platform.target }} --no-build --no-strip
+
+      - name: Build RPM package
+        run: |
+          cargo generate-rpm -p server --target=${{ matrix.platform.target }}
+          cargo generate-rpm -p client --target=${{ matrix.platform.target }}
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.platform.target }}
+          path: target/wheels/stat*.whl
+          if-no-files-found: error
+      - name: Upload deb artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform.target }}-deb
+          path: target/${{ matrix.platform.target }}/debian/stat*.deb
+          if-no-files-found: error
+      - name: Upload RPM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform.target }}-rpm
+          path: target/${{ matrix.platform.target }}/generate-rpm/stat*.rpm
+          if-no-files-found: error
+
+      - name: LLVM Strip (Linux)
+        continue-on-error: true
+        run: |
+          llvm-strip target/${{ matrix.platform.target }}/release/stat_server
+          llvm-strip target/${{ matrix.platform.target }}/release/stat_client
+          cp config.toml target/${{ matrix.platform.target }}/release/
+          cp systemd/stat_server.service target/${{ matrix.platform.target }}/release/
+          cp systemd/stat_client.service target/${{ matrix.platform.target }}/release/
+
+      - name: Compress binaries
+        # Upx may not support some platforms. Ignore the errors
         continue-on-error: true
         uses: svenstaro/upx-action@v2
         with:
+          strip: false
+          args: -q --best --lzma
           files: |
             target/${{ matrix.platform.target }}/release/stat_server
             target/${{ matrix.platform.target }}/release/stat_client
-          args: --best --lzma
 
-      - name: Zip Release
-        uses: TheDoctor0/zip-release@0.7.6
+      - uses: actions/upload-artifact@v4
         with:
-          type: zip
-          filename: ServerStatus-${{ matrix.platform.target }}.zip
-          directory: ./
+          name: ServerStatusRust-${{ matrix.platform.target }}
           path: |
             target/${{ matrix.platform.target }}/release/stat_server
             target/${{ matrix.platform.target }}/release/stat_client
+            target/${{ matrix.platform.target }}/release/config.toml
+            target/${{ matrix.platform.target }}/release/stat_server.service
+            target/${{ matrix.platform.target }}/release/stat_client.service
+
+      - name: Zip Release - Server
+        uses: TheDoctor0/zip-release@0.7.6
+        with:
+          type: zip
+          filename: server-${{ matrix.platform.target }}.zip
+          directory: target/${{ matrix.platform.target }}/release/
+          path: |
+            stat_server
+            stat_server.service
             config.toml
+
+      - name: Zip Release - Client
+        uses: TheDoctor0/zip-release@0.7.6
+        with:
+          type: zip
+          filename: client-${{ matrix.platform.target }}.zip
+          directory: target/${{ matrix.platform.target }}/release/
+          path: |
+            stat_client
+            stat_client.service
 
       - name: Upload binaries to GitHub Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          tag_name: ${{ github.ref_name }}
-          files: ServerStatus-${{ matrix.platform.target }}.zip
+          files: |
+            target/${{ matrix.platform.target }}/release/server-${{ matrix.platform.target }}.zip
+            target/${{ matrix.platform.target }}/release/client-${{ matrix.platform.target }}.zip
+            target/${{ matrix.platform.target }}/debian/stat*.deb
+            target/${{ matrix.platform.target }}/generate-rpm/stat*.rpm
           generate_release_notes: true
-          draft: false
+          draft: true
 
-  # --- Windows & Android 编译 ---
   windows-or-linux-others:
     name: Cross build for ${{ matrix.platform.target }}
     runs-on: ${{ matrix.platform.os }}
@@ -132,6 +275,11 @@ jobs:
         platform:
           - os: ubuntu-latest
             target: aarch64-linux-android
+            suffix: ""
+            use-cross: true
+          # 32bit
+          - os: ubuntu-latest
+            target: armv7-linux-androideabi
             suffix: ""
             use-cross: true
           - os: ubuntu-latest
@@ -146,19 +294,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Protoc
-        run: |
-          if [ "${{ matrix.platform.os }}" = "windows-latest" ]; then
-            choco install protoc --no-progress
-          else
-            sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          fi
+      # protobuf-src builds protoc from source on every target except msvc
+      - name: Install Protoc (Windows)
+        if: matrix.platform.os == 'windows-latest'
+        run: choco install protoc --no-progress
         shell: bash
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform.target }}
 
+      # https://blog.rust-lang.org/2023/01/09/android-ndk-update-r25.html
+      # https://github.com/cross-rs/cross/issues/1222
       - name: Install Cross
         if: matrix.platform.use-cross
         run: cargo install cross --git https://github.com/cross-rs/cross
@@ -172,37 +319,124 @@ jobs:
           fi
         shell: bash
 
-      - name: Strip & UPX
+      - name: Strip (Windows)
+        if: matrix.platform.os != 'ubuntu-latest'
+        continue-on-error: true
+        run: |
+          strip target/${{ matrix.platform.target }}/release/stat_server${{ matrix.platform.suffix }}
+          strip target/${{ matrix.platform.target }}/release/stat_client${{ matrix.platform.suffix }}
+        shell: bash
+
+      - name: LLVM Strip (Linux)
+        if: matrix.platform.os == 'ubuntu-latest'
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y llvm
+          llvm-strip target/${{ matrix.platform.target }}/release/stat_server${{ matrix.platform.suffix }}
+          llvm-strip target/${{ matrix.platform.target }}/release/stat_client${{ matrix.platform.suffix }}
+
+      - name: Copy config and service files
+        run: |
+          cp config.toml target/${{ matrix.platform.target }}/release/
+          cp systemd/stat_server.service target/${{ matrix.platform.target }}/release/
+          cp systemd/stat_client.service target/${{ matrix.platform.target }}/release/
+        shell: bash
+
+      - name: Compress binaries
+        # Upx may not support some platforms. Ignore the errors
         continue-on-error: true
         uses: svenstaro/upx-action@v2
         with:
+          strip: false
+          args: -q --best --lzma
           files: |
-            target/${{ matrix.platform.target }}/release/stat_server${{matrix.platform.suffix}}
-            target/${{ matrix.platform.target }}/release/stat_client${{matrix.platform.suffix}}
-          args: --best --lzma
+            target/${{ matrix.platform.target }}/release/stat_server${{ matrix.platform.suffix }}
+            target/${{ matrix.platform.target }}/release/stat_client${{ matrix.platform.suffix }}
 
-      # 修复：显式拷贝文件到统一目录，避免 Windows 打包找不到路径
-      - name: Prepare Assets
-        run: |
-          mkdir -p ./assets/
-          cp target/${{ matrix.platform.target }}/release/stat_server${{matrix.platform.suffix}} ./assets/
-          cp target/${{ matrix.platform.target }}/release/stat_client${{matrix.platform.suffix}} ./assets/
-          cp config.toml ./assets/
-        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ServerStatus-${{ matrix.platform.target }}
+          path: |
+            target/${{ matrix.platform.target }}/release/stat_server${{ matrix.platform.suffix }}
+            target/${{ matrix.platform.target }}/release/stat_client${{ matrix.platform.suffix }}
+            target/${{ matrix.platform.target }}/release/config.toml
+            target/${{ matrix.platform.target }}/release/stat_server.service
+            target/${{ matrix.platform.target }}/release/stat_client.service
 
-      - name: Zip Release
+      - name: Zip Release - Server (Linux)
+        if: matrix.platform.os == 'ubuntu-latest' && contains(matrix.platform.target, 'linux')
         uses: TheDoctor0/zip-release@0.7.6
         with:
           type: zip
-          filename: ServerStatus-${{ matrix.platform.target }}.zip
-          directory: ./assets/
-          path: .
+          filename: server-${{ matrix.platform.target }}.zip
+          directory: target/${{ matrix.platform.target }}/release/
+          path: |
+            stat_server${{ matrix.platform.suffix }}
+            stat_server.service
+            config.toml
+
+      - name: Zip Release - Client (Linux)
+        if: matrix.platform.os == 'ubuntu-latest' && contains(matrix.platform.target, 'linux')
+        uses: TheDoctor0/zip-release@0.7.6
+        with:
+          type: zip
+          filename: client-${{ matrix.platform.target }}.zip
+          directory: target/${{ matrix.platform.target }}/release/
+          path: |
+            stat_client${{ matrix.platform.suffix }}
+            stat_client.service
+
+      - name: Zip Release - Server (Windows)
+        if: true && !contains(matrix.platform.target, 'linux')
+        uses: TheDoctor0/zip-release@0.7.6
+        with:
+          type: zip
+          filename: server-${{ matrix.platform.target }}.zip
+          directory: target/${{ matrix.platform.target }}/release/
+          path: |
+            stat_server${{ matrix.platform.suffix }}
+            config.toml
+
+      - name: Zip Release - Client (Windows)
+        if: true && !contains(matrix.platform.target, 'linux')
+        uses: TheDoctor0/zip-release@0.7.6
+        with:
+          type: zip
+          filename: client-${{ matrix.platform.target }}.zip
+          directory: target/${{ matrix.platform.target }}/release/
+          path: |
+            stat_client${{ matrix.platform.suffix }}
 
       - name: Upload binaries to GitHub Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          tag_name: ${{ github.ref_name }}
-          files: ./assets/ServerStatus-${{ matrix.platform.target }}.zip
+          files: |
+            target/${{ matrix.platform.target }}/release/server-${{ matrix.platform.target }}.zip
+            target/${{ matrix.platform.target }}/release/client-${{ matrix.platform.target }}.zip
           generate_release_notes: true
-          draft: false
+          draft: true
+
+  release:
+    name: PyPI Release
+    runs-on: ubuntu-latest
+    environment:
+      name: PyPI
+      url: https://pypi.org/project/ServerStatus-Rust/
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, macos]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Publish to PyPI
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
+        run: |
+          pip install --upgrade twine
+          twine upload --skip-existing *
