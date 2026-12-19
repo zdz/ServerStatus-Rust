@@ -6,7 +6,7 @@ COPY ./ /app
 # linux-headers: protobuf-src builds abseil, which includes <linux/futex.h>
 # ca-certificates: copied into the scratch image below for HTTPS notifications
 RUN apk add --no-cache musl-dev linux-headers git cmake make g++ ca-certificates
-RUN cargo build --release --bin stat_server
+RUN cargo build --release --locked --bin stat_server
 RUN strip /app/target/release/stat_server
 
 FROM scratch AS production
