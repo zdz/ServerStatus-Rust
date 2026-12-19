@@ -16,7 +16,7 @@ when:
 
 steps:
   - name: verify
-    image: gcr.io/kaniko-project/executor:debug
+    image: ghcr.io/osscontainertools/kaniko:debug
     commands:
       - /busybox/sh scripts/ci/kaniko.sh verify ${ARCH}
     when:
@@ -26,7 +26,7 @@ steps:
           exclude: ${CI_REPO_DEFAULT_BRANCH}
 
   - name: publish
-    image: gcr.io/kaniko-project/executor:debug
+    image: ghcr.io/osscontainertools/kaniko:debug
     environment: &docker-credentials
       DOCKER_USERNAME:
         from_secret: docker_username
@@ -39,7 +39,7 @@ steps:
         branch: ${CI_REPO_DEFAULT_BRANCH}
 
   - name: publish-release
-    image: gcr.io/kaniko-project/executor:debug
+    image: ghcr.io/osscontainertools/kaniko:debug
     environment: *docker-credentials
     commands:
       - /busybox/sh scripts/ci/kaniko.sh release ${ARCH}
