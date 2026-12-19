@@ -185,10 +185,7 @@ impl Args {
             }
             return true;
         }
-        if self.exclude_iface.iter().any(|sk| name.contains(sk)) {
-            return true;
-        }
-        false
+        self.exclude_iface.iter().any(|sk| name.contains(sk))
     }
 }
 
