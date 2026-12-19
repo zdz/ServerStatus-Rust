@@ -365,13 +365,9 @@ async fn main() -> Result<()> {
         process::exit(0);
     }
 
-    // support check
-    #[allow(clippy::assertions_on_constants)]
-    {
-        assert!(
-            sysinfo::IS_SUPPORTED_SYSTEM,
-            "当前系统不支持，请切换到Python跨平台版本!"
-        );
+    // support check (sysinfo 0.40 removed IS_SUPPORTED_SYSTEM)
+    if let Err(sysinfo::Error::Unsupported) = sysinfo::System::new() {
+        panic!("当前系统不支持，请切换到Python跨平台版本!");
     }
 
     let sys_info = sys_info::collect_sys_info(&args);

@@ -95,7 +95,13 @@ pub(crate) fn calc_hdd_stats(disks: &[DiskCalcInput], si: bool, is_windows: bool
 
 pub fn start_cpu_percent_collect_t() {
     let mut sys =
-        System::new_with_specifics(RefreshKind::nothing().with_cpu(CpuRefreshKind::nothing().with_cpu_usage()));
+        match System::new_with_specifics(RefreshKind::nothing().with_cpu(CpuRefreshKind::nothing().with_usage())) {
+            Ok(sys) => sys,
+            Err(err) => {
+                error!("cpu usage collection disabled => {err}");
+                return;
+            }
+        };
     thread::spawn(move || loop {
         sys.refresh_cpu_all();
 
@@ -117,13 +123,19 @@ pub struct NetSpeed {
 pub static G_NET_SPEED: LazyLock<Arc<Mutex<NetSpeed>>> = LazyLock::new(|| Arc::new(Mutex::default()));
 
 pub fn start_net_speed_collect_t(args: &Args) {
-    let mut networks = Networks::new_with_refreshed_list();
+    let mut networks = match Networks::new_with_refreshed_list() {
+        Ok(networks) => networks,
+        Err(err) => {
+            error!("net speed collection disabled => {err}");
+            return;
+        }
+    };
     let args_1 = args.clone();
     thread::spawn(move || loop {
         let (mut net_rx, mut net_tx) = (0_u64, 0_u64);
         for (name, data) in &networks {
             // spec iface
-            if args_1.skip_iface(name) {
+            if args_1.skip_iface(&name.to_string_lossy()) {
                 continue;
             }
             net_rx += data.received();
@@ -149,32 +161,44 @@ pub fn sample(args: &Args, stat: &mut StatRequest) {
         stat.si = true;
     }
 
-    let mut sys = System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::everything()));
-
     // uptime
-    stat.uptime = System::uptime();
-    // load average
-    let load_avg = System::load_average();
+    stat.uptime = System::uptime().unwrap_or_else(|err| {
+        warn!("uptime unavailable => {err}");
+        0
+    });
+    // load average (not supported on Windows)
+    let load_avg = System::load_average().unwrap_or_default();
     stat.load_1 = load_avg.one;
     stat.load_5 = load_avg.five;
     stat.load_15 = load_avg.fifteen;
 
     // mem 不用转。。。(KB -> KiB)
-    stat.memory_total = sys.total_memory() / 1024;
-    #[cfg(target_os = "macos")]
-    {
-        stat.memory_used = (sys.total_memory() - sys.available_memory()) / 1024;
+    match System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::everything())) {
+        Ok(sys) => {
+            stat.memory_total = sys.total_memory() / 1024;
+            #[cfg(target_os = "macos")]
+            {
+                stat.memory_used = (sys.total_memory() - sys.available_memory()) / 1024;
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                stat.memory_used = sys.used_memory() / 1024;
+            }
+            stat.swap_total = sys.total_swap() / 1024;
+            stat.swap_used = (sys.total_swap() - sys.free_swap()) / 1024;
+        }
+        Err(err) => warn!("memory info unavailable => {err}"),
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        stat.memory_used = sys.used_memory() / 1024;
-    }
-    stat.swap_total = sys.total_swap() / 1024;
-    stat.swap_used = (sys.total_swap() - sys.free_swap()) / 1024;
 
     // hdd
-    let disks = Disks::new_with_refreshed_list();
     stat.disks.clear();
+    let disks: Vec<sysinfo::Disk> = match Disks::new_with_refreshed_list() {
+        Ok(disks) => disks.into(),
+        Err(err) => {
+            warn!("disk info unavailable => {err}");
+            Vec::new()
+        }
+    };
 
     for disk in &disks {
         let fs_type = disk.file_system().to_string_lossy().to_lowercase();
@@ -233,14 +257,18 @@ pub fn sample(args: &Args, stat: &mut StatRequest) {
     } else {
         let (mut network_in, mut network_out) = (0_u64, 0_u64);
 
-        let networks = Networks::new_with_refreshed_list();
-        for (name, data) in &networks {
-            // spec iface
-            if args.skip_iface(name) {
-                continue;
+        match Networks::new_with_refreshed_list() {
+            Ok(networks) => {
+                for (name, data) in &networks {
+                    // spec iface
+                    if args.skip_iface(&name.to_string_lossy()) {
+                        continue;
+                    }
+                    network_in += data.total_received();
+                    network_out += data.total_transmitted();
+                }
             }
-            network_in += data.total_received();
-            network_out += data.total_transmitted();
+            Err(err) => warn!("network info unavailable => {err}"),
         }
         stat.network_in = network_in;
         stat.network_out = network_out;
@@ -273,9 +301,6 @@ pub fn sample(args: &Args, stat: &mut StatRequest) {
 pub fn collect_sys_info(args: &Args) -> SysInfo {
     let mut info_pb = SysInfo::default();
 
-    let mut sys = System::new();
-    sys.refresh_cpu_all();
-
     info_pb.name.clone_from(&args.user);
     info_pb.version = env!("CARGO_PKG_VERSION").to_string();
 
@@ -286,11 +311,17 @@ pub fn collect_sys_info(args: &Args) -> SysInfo {
     info_pb.kernel_version = System::kernel_version().unwrap_or_default();
 
     // cpu
-    let cpus = sys.cpus();
-    info_pb.cpu_num = u32::try_from(cpus.len()).unwrap_or(u32::MAX);
-    if let Some(cpu) = cpus.iter().next() {
-        info_pb.cpu_brand = cpu.brand().to_string();
-        info_pb.cpu_vender_id = cpu.vendor_id().to_string();
+    match System::new() {
+        Ok(mut sys) => {
+            sys.refresh_cpu_all();
+            let cpus = sys.cpus();
+            info_pb.cpu_num = u32::try_from(cpus.len()).unwrap_or(u32::MAX);
+            if let Some(cpu) = cpus.iter().next() {
+                info_pb.cpu_brand = cpu.brand().to_string();
+                info_pb.cpu_vender_id = cpu.vendor_id().to_string();
+            }
+        }
+        Err(err) => warn!("cpu info unavailable => {err}"),
     }
 
     info_pb.host_name = System::host_name().unwrap_or_default();
@@ -314,8 +345,7 @@ pub fn gen_sys_id(sys_info: &SysInfo) -> String {
         }
     }
 
-    let mut sys = System::new();
-    let bt = System::boot_time();
+    let bt = System::boot_time().unwrap_or_default();
 
     let sys_id = format!(
         "{:x}",
@@ -346,7 +376,13 @@ pub fn gen_sys_id(sys_info: &SysInfo) -> String {
 
 pub fn print_sysinfo() {
     use sysinfo::{Components, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
-    let mut sys = System::new_all();
+    let mut sys = match System::new_all() {
+        Ok(sys) => sys,
+        Err(err) => {
+            eprintln!("can't read system info => {err}");
+            return;
+        }
+    };
     sys.refresh_all();
 
     let mut si = false;
@@ -360,9 +396,10 @@ pub fn print_sysinfo() {
 
     // Components temperature:
     let mut components_sb = String::new();
-    let components = Components::new_with_refreshed_list();
-    for component in &components {
-        let _ = writeln!(components_sb, "{component:?}");
+    if let Ok(components) = Components::new_with_refreshed_list() {
+        for component in &components {
+            let _ = writeln!(components_sb, "{component:?}");
+        }
     }
     sysinfo_t.add_row(row!["Components", components_sb]);
 
@@ -370,9 +407,14 @@ pub fn print_sysinfo() {
     let mut network_t = Table::new();
     network_t.set_format(*prettytable::format::consts::FORMAT_NO_BORDER_LINE_SEPARATOR);
     network_t.set_titles(row!["Name", "received", "transmitted"]);
-    let networks = Networks::new_with_refreshed_list();
-    for (interface_name, data) in &networks {
-        network_t.add_row(row![interface_name, data.received(), data.transmitted()]);
+    if let Ok(networks) = Networks::new_with_refreshed_list() {
+        for (interface_name, data) in &networks {
+            network_t.add_row(row![
+                interface_name.to_string_lossy(),
+                data.received(),
+                data.transmitted()
+            ]);
+        }
     }
     sysinfo_t.add_row(row!["Networks", network_t]);
 
@@ -396,7 +438,7 @@ pub fn print_sysinfo() {
     }
     system_t.add_row(row!["CPU", cpu_t]);
 
-    let load_avg = System::load_average();
+    let load_avg = System::load_average().unwrap_or_default();
     system_t.add_row(row![
         "Load Average",
         format!("{:.2}, {:.2}, {:.2}", load_avg.one, load_avg.five, load_avg.fifteen)
@@ -439,16 +481,17 @@ pub fn print_sysinfo() {
     let mut dt = Table::new();
     dt.set_format(*prettytable::format::consts::FORMAT_NO_BORDER_LINE_SEPARATOR);
     dt.set_titles(row!["name", "mount_point", "fs", "total", "available", "is_removable"]);
-    let disks = Disks::new_with_refreshed_list();
-    for disk in &disks {
-        dt.add_row(row![
-            disk.name().to_str().unwrap_or_default(),
-            disk.mount_point().to_str().unwrap_or_default(),
-            disk.file_system().to_str().unwrap_or_default(),
-            bytes2human(disk.total_space(), 2, si),
-            bytes2human(disk.available_space(), 2, si),
-            disk.is_removable(),
-        ]);
+    if let Ok(disks) = Disks::new_with_refreshed_list() {
+        for disk in &disks {
+            dt.add_row(row![
+                disk.name().to_str().unwrap_or_default(),
+                disk.mount_point().to_str().unwrap_or_default(),
+                disk.file_system().to_str().unwrap_or_default(),
+                bytes2human(disk.total_space(), 2, si),
+                bytes2human(disk.available_space(), 2, si),
+                disk.is_removable(),
+            ]);
+        }
     }
     sysinfo_t.add_row(row!["Disks", dt]);
 
