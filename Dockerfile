@@ -1,4 +1,4 @@
-FROM rust:1.76-alpine3.19 as builder
+FROM rust:1.100-alpine AS builder
 
 WORKDIR /app
 COPY ./ /app
@@ -7,7 +7,7 @@ RUN apk add --no-cache musl-dev git cmake make g++
 RUN cargo build --release --bin stat_server
 RUN strip /app/target/release/stat_server
 
-FROM scratch as production
+FROM scratch AS production
 LABEL maintainer="doge.py@gmail.com" \
     description="A simple server monitoring tool"
 
