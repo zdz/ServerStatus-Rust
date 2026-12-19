@@ -28,7 +28,7 @@ chrono = "0.4.43"
 clap = {version = "4.5.57", features = ["derive", "unicode"]}
 futures-util = {version = "0.3.31", default-features = false}
 hyper = {version = "1.8.1", features = ["full"]}
-jsonwebtoken = {version = "12.0.0", features = ["aws_lc_rs"]}
+jsonwebtoken = "12.0.0"
 lettre = {version = "0.11.19", default-features = false, features = ["smtp-transport", "pool", "hostname", "builder", "rustls-tls", "tokio1-rustls-tls"]}
 log = "0.4.29"
 minijinja = {version = "3.1.0", features = ["json", "serde"]}
@@ -38,14 +38,15 @@ rustls-pki-types = { package = "rustls-pki-types", version = "1.14.0" }
 pretty_env_logger = "0.6.0"
 prettytable-rs = "^0.10.0"
 prost = "0.14.3"
-reqwest = {version = "0.13.1", features = ["json", "rustls"], default-features = false}
+reqwest = {version = "0.13.1", features = ["json", "rustls-no-provider"], default-features = false}
+ring = "0.17"
+rustls = { version = "0.23.36", default-features = false, features = ["ring"] }
 rhai = {version = "1.24.0", features = ["sync", "metadata", "decimal", "no_function", "no_module", "no_closure", "unchecked"]}
 rust-embed = {version = "8.11.0", features = ["mime-guess"]}
 serde = {version = "1.0.228", default-features = false, features = ["derive", "alloc", "rc"]}
 serde_json = {version = "1.0.149", default-features = false, features = ["alloc"]}
 stat_common = {path = "../common", version = "1.1.4"}
 tokio = {version = "1.49.0", features = ["full"]}
-tokio-rustls = { version = "0.26.4" }
 toml = "1.2.3"
 tonic = {version = "0.14.3", features = ["tls-ring"]}
 tower-http = { version = "0.7.1", features = ["cors", "add-extension"] }

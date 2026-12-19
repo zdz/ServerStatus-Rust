@@ -145,10 +145,11 @@ impl IntoResponse for AuthError {
 mod tests {
     use super::*;
 
-    // jsonwebtoken needs a crypto backend feature; without one, encode()
-    // panics at runtime ("no CryptoProvider"), which breaks admin login.
+    // jsonwebtoken has no backend of its own here: without the ring provider
+    // from crate::crypto, encode() panics and takes admin login down.
     #[test]
     fn encode_and_decode_round_trip() {
+        crate::crypto::install_providers();
         let keys = Keys::new(b"test-secret");
         let claims = Claims {
             sub: "dev@ssr.rs".to_owned(),
@@ -158,5 +159,28 @@ mod tests {
         let token = encode(&Header::default(), &claims, &keys.encoding).unwrap();
         let data = decode::<Claims>(&token, &keys.decoding, &Validation::default()).unwrap();
         assert_eq!(data.claims.sub, "dev@ssr.rs");
+    }
+
+    #[test]
+    fn rejects_tampered_or_foreign_tokens() {
+        crate::crypto::install_providers();
+        let keys = Keys::new(b"test-secret");
+        let claims = Claims {
+            sub: "dev@ssr.rs".to_owned(),
+            company: "Company".to_owned(),
+            exp: usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap() + 60,
+        };
+        let token = encode(&Header::default(), &claims, &keys.encoding).unwrap();
+
+        // Signed with another secret.
+        let other = Keys::new(b"other-secret");
+        assert!(decode::<Claims>(&token, &other.decoding, &Validation::default()).is_err());
+
+        // Signature byte flipped.
+        let mut tampered = token.into_bytes();
+        let last = tampered.len() - 1;
+        tampered[last] = if tampered[last] == b'A' { b'B' } else { b'A' };
+        let tampered = String::from_utf8(tampered).unwrap();
+        assert!(decode::<Claims>(&tampered, &keys.decoding, &Validation::default()).is_err());
     }
 }
