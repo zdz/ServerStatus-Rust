@@ -36,9 +36,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@master
         with:
-          # Pinned to rust-version / the Dockerfile. Installing a named version
-          # also avoids updating the "stable" toolchain preinstalled in the
-          # rust-musl-cross image, which fails there and leaves rustc 1.96.
+          # Pinned to rust-version / the Dockerfile.
           toolchain: "1.100"
           targets: ${{ matrix.platform.target }}
 
@@ -139,47 +137,43 @@ jobs:
             client-flags: "--no-default-features --features native"
             server-flags: ""
 
-    container:
-      image: docker://ghcr.io/rust-cross/rust-musl-cross:${{ matrix.platform.target }}
+    # Static musl binaries are cross-compiled with cargo-zigbuild (zig cc as the
+    # C compiler/linker) directly on the runner, no container. Versions are
+    # pinned: a zig upgrade can change how `zig cc` behaves.
+    env:
+      ZIGLANG_VERSION: "0.17.1"
+      CARGO_ZIGBUILD_VERSION: "0.25.1"
+      MATURIN_VERSION: "1.16.0"
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
-          # Pinned to rust-version / the Dockerfile. Installing a named version
-          # also avoids updating the "stable" toolchain preinstalled in the
-          # rust-musl-cross image, which fails there and leaves rustc 1.96.
+          # Pinned to rust-version / the Dockerfile.
           toolchain: "1.100"
           targets: ${{ matrix.platform.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform.target }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
 
       - name: Install packages
         run: |
-          apt-get update -y -qq
-          apt-get install -y -qq zip git cmake llvm
-          pip install cargo-generate-rpm cargo-deb
-          git config --global --add safe.directory "$PWD"
-          git rev-parse --short HEAD
+          sudo apt-get update -y -qq
+          sudo apt-get install -y -qq zip cmake llvm
+          pip install "ziglang==${ZIGLANG_VERSION}" "cargo-zigbuild==${CARGO_ZIGBUILD_VERSION}" \
+            "maturin==${MATURIN_VERSION}" cargo-generate-rpm cargo-deb
 
       # wheels (also builds target/<target>/release/stat_server, stat_client)
       - name: Build python wheels - server
-        uses: PyO3/maturin-action@v1
-        with:
-          container: off
-          manylinux: auto
-          working-directory: server
-          target: ${{ matrix.platform.target }}
-          args: --release --strip ${{ matrix.platform.server-flags }}
-          sccache: "true"
+        working-directory: server
+        run: maturin build --release --strip --zig --target ${{ matrix.platform.target }} ${{ matrix.platform.server-flags }}
 
       - name: Build python wheels - client
-        uses: PyO3/maturin-action@v1
-        with:
-          container: off
-          manylinux: auto
-          working-directory: client
-          target: ${{ matrix.platform.target }}
-          args: --release --strip ${{ matrix.platform.client-flags }}
-          sccache: "true"
+        working-directory: client
+        run: maturin build --release --strip --zig --target ${{ matrix.platform.target }} ${{ matrix.platform.client-flags }}
 
       - name: Build Debian package
         run: |
@@ -310,9 +304,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@master
         with:
-          # Pinned to rust-version / the Dockerfile. Installing a named version
-          # also avoids updating the "stable" toolchain preinstalled in the
-          # rust-musl-cross image, which fails there and leaves rustc 1.96.
+          # Pinned to rust-version / the Dockerfile.
           toolchain: "1.100"
           targets: ${{ matrix.platform.target }}
 
