@@ -52,6 +52,14 @@ impl crate::notifier::Notifier for Log {
             .to_string_lossy()
             .to_string();
 
+        // Write the record and its newline in one call: notifications for
+        // several hosts run as concurrent tasks, and separate writes let their
+        // records interleave on one line.
+        let mut record = content;
+        if !record.ends_with('\n') {
+            record.push('\n');
+        }
+
         let handle = NOTIFIER_HANDLE.lock().unwrap().as_ref().unwrap().clone();
         handle.spawn(async move {
             //
@@ -63,17 +71,9 @@ impl crate::notifier::Notifier for Log {
                 .await
                 .unwrap_or_else(|_| panic!("can't create log `{log_file}"));
 
-            let _ = file
-                .write(content.as_bytes())
+            file.write_all(record.as_bytes())
                 .await
                 .unwrap_or_else(|_| panic!("can't write log `{log_file}"));
-
-            if !content.ends_with('\n') {
-                let _ = file
-                    .write(b"\n")
-                    .await
-                    .unwrap_or_else(|_| panic!("can't write log `{log_file}"));
-            }
 
             file.flush()
                 .await
