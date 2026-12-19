@@ -7,9 +7,9 @@ use tonic::{metadata::MetadataValue, Request};
 use tower::timeout::Timeout;
 use url::Url;
 
+use crate::{connect_retry_delay, sample_all, Args, MAX_CONNECT_RETRIES};
 use stat_common::server_status::server_status_client::ServerStatusClient;
 use stat_common::server_status::StatRequest;
-use crate::{connect_retry_delay, sample_all, Args, MAX_CONNECT_RETRIES};
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 
 /// Connects to the server, retrying with the same backoff as the HTTP client
@@ -49,7 +49,9 @@ pub async fn report(args: &Args, stat_base: &mut StatRequest) -> anyhow::Result<
     let endpoint: Endpoint = if args.mtls {
         // === mTLS 模式 ===
         let u = Url::parse(&addr)?;
-        let domain_name = u.host_str().ok_or_else(|| anyhow::anyhow!("invalid URL: missing host"))?;
+        let domain_name = u
+            .host_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid URL: missing host"))?;
 
         let tls_dir = std::path::PathBuf::from_str(&args.tls_dir)?;
         let ca_pem = std::fs::read(tls_dir.join("ca.pem"))?;
