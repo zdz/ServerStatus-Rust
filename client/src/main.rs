@@ -22,6 +22,7 @@ mod geoip;
 mod grpc;
 mod status;
 mod sys_info;
+mod tls;
 mod vnstat;
 
 static CU: &str = "cu.tz.cloudcpp.com:80";
@@ -257,7 +258,7 @@ fn http_report(args: &Args, stat_base: &mut StatRequest) -> Result<()> {
         stat_base.online6 = ipv6;
     }
 
-    let mut http_client_builder = reqwest::Client::builder()
+    let mut http_client_builder = crate::tls::http_client_builder()
         .pool_max_idle_per_host(1)
         .connect_timeout(Duration::from_secs(5))
         .user_agent(format!("{}/{}", env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION")));
@@ -352,11 +353,7 @@ async fn refresh_ip_info(args: &Args) {
 #[tokio::main]
 async fn main() -> Result<()> {
     pretty_env_logger::init();
-    // ring is the only rustls backend (reqwest is built with rustls-no-provider).
-    // Deprecated since rustls 0.23.48 only because ring has no post-quantum
-    // key exchange. Err only means a provider is already installed.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    tls::install_crypto_provider();
     let mut args = Args::parse();
     args.iface.retain(|e| !e.trim().is_empty());
     args.exclude_iface.retain(|e| !e.trim().is_empty());

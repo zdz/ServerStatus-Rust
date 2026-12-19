@@ -7,17 +7,29 @@ use jsonwebtoken::errors::{ErrorKind, Result};
 use jsonwebtoken::signature::{self, Signer, Verifier};
 use jsonwebtoken::{Algorithm, AlgorithmFamily, DecodingKey, EncodingKey};
 use ring::hmac;
+use std::sync::Once;
 
 /// Installs ring as the crypto provider for rustls (gRPC TLS, reqwest,
-/// lettre) and for jsonwebtoken. Call once at startup; repeated calls are
-/// harmless.
+/// lettre) and for jsonwebtoken. Idempotent; everything that needs a
+/// provider calls it first, so nothing depends on main() having run.
 pub fn install_providers() {
-    // Deprecated since rustls 0.23.48 only because ring has no post-quantum
-    // key exchange; tonic's own "tls-ring" path allows it the same way.
-    // Err only means a provider is already installed.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let _ = JWT_PROVIDER.install_default();
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // Deprecated since rustls 0.23.48 only because ring has no
+        // post-quantum key exchange; tonic's own "tls-ring" path allows it
+        // the same way. Err only means a provider is already installed.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = JWT_PROVIDER.install_default();
+    });
+}
+
+/// The only way to create a reqwest client in this crate (clippy.toml
+/// forbids the others): it installs ring before reqwest looks for it.
+#[allow(clippy::disallowed_methods)]
+pub fn http_client() -> reqwest::Client {
+    install_providers();
+    reqwest::Client::new()
 }
 
 /// jsonwebtoken provider backed by ring. Only the HMAC family is supported:
@@ -80,5 +92,14 @@ impl Verifier<Vec<u8>> for HmacKey {
 impl JwtVerifier for HmacKey {
     fn algorithm(&self) -> Algorithm {
         self.alg
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn http_client_builds_without_main() {
+        // No main() ran here: the helper must still install a provider.
+        let _ = super::http_client();
     }
 }
