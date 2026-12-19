@@ -52,7 +52,7 @@ tokio = {version = "1.49.0", features = ["full"]}
 tokio-rustls = { version = "0.26.4" }
 toml = "0.9.8"
 tonic = {version="0.14.3",features = ["_tls-any"]}
-tower-http = { version = "0.6.8", features = ["cors", "add-extension"] }
+tower-http = { version = "0.7.0", features = ["cors", "add-extension"] }
 url = "2.5.8"
 uuid = {version = "1.20.0", default-features = false, features = ["serde", "v4"]}
 async-trait = "0.1.89"
