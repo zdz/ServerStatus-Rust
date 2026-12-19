@@ -1,0 +1,47 @@
+# stat_server image, one workflow per architecture, run in parallel.
+# Kaniko cannot emulate other CPUs, so each one runs on a native agent:
+# an agent labelled platform=linux/arm64 is required for the arm64 build.
+#
+# Published tags (same as the old Drone pipeline):
+#   push to default branch -> idoge/stat_server:linux-{amd64,arm64}
+#   tag v1.8.3             -> idoge/stat_server:{1.8.3,1.8,1}-linux-{amd64,arm64}
+matrix:
+  ARCH: [amd64, arm64]
+
+labels:
+  platform: linux/${ARCH}
+
+when:
+  - event: [push, pull_request, tag]
+
+steps:
+  - name: verify
+    image: gcr.io/kaniko-project/executor:debug
+    commands:
+      - /busybox/sh scripts/ci/kaniko.sh verify ${ARCH}
+    when:
+      - event: pull_request
+      - event: push
+        branch:
+          exclude: ${CI_REPO_DEFAULT_BRANCH}
+
+  - name: publish
+    image: gcr.io/kaniko-project/executor:debug
+    environment: &docker-credentials
+      DOCKER_USERNAME:
+        from_secret: docker_username
+      DOCKER_PASSWORD:
+        from_secret: docker_password
+    commands:
+      - /busybox/sh scripts/ci/kaniko.sh publish ${ARCH}
+    when:
+      - event: push
+        branch: ${CI_REPO_DEFAULT_BRANCH}
+
+  - name: publish-release
+    image: gcr.io/kaniko-project/executor:debug
+    environment: *docker-credentials
+    commands:
+      - /busybox/sh scripts/ci/kaniko.sh release ${ARCH}
+    when:
+      - event: tag
