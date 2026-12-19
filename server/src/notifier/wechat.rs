@@ -37,7 +37,7 @@ impl WeChat {
     pub fn new(cfg: &'static Config) -> Self {
         let o = Self {
             config: cfg,
-            http_client: reqwest::Client::new(),
+            http_client: crate::crypto::http_client(),
         };
         add_template(KIND, get_tag(&Event::NodeUp), o.config.online_tpl.clone());
         add_template(KIND, get_tag(&Event::NodeDown), o.config.offline_tpl.clone());

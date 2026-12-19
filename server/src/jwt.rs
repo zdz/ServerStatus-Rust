@@ -18,6 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::G_CONFIG;
 
 pub static KEYS: Lazy<Keys> = Lazy::new(|| {
+    crate::crypto::install_providers();
     let cfg = G_CONFIG.get().unwrap();
     Keys::new(cfg.jwt_secret.as_ref().unwrap().as_bytes())
 });

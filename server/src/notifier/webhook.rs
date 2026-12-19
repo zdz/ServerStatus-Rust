@@ -61,7 +61,7 @@ impl Webhook {
     pub fn new(cfg: &'static Config) -> Self {
         let mut o = Self {
             config: cfg,
-            http_client: reqwest::Client::new(),
+            http_client: crate::crypto::http_client(),
             engine: Engine::new(),
             ast_list: Vec::new(),
         };

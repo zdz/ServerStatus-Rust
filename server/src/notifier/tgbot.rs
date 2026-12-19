@@ -34,7 +34,7 @@ impl TGBot {
         let o = Self {
             config: cfg,
             tg_url: format!("https://api.telegram.org/bot{}/sendMessage", cfg.bot_token),
-            http_client: reqwest::Client::new(),
+            http_client: crate::crypto::http_client(),
         };
 
         add_template(KIND, get_tag(&Event::NodeUp), o.config.online_tpl.clone());
