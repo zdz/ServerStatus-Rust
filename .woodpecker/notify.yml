@@ -8,9 +8,6 @@ labels:
   platform: linux/amd64
 
 when:
-  - event: push
-    branch: ${CI_REPO_DEFAULT_BRANCH}
-    status: [success, failure]
   - event: tag
     status: [success, failure]
 
@@ -34,8 +31,7 @@ steps:
       message: >
         😊主人，${CI_REPO} 第 ${CI_PIPELINE_NUMBER} 次构建成功，多架构（amd64、arm64）镜像已发布至 idoge/stat_server。
     when:
-      - event: [push, tag]
-        status: success
+      - status: success
 
   notify-failure:
     image: lizheming/drone-wechat
@@ -47,5 +43,4 @@ steps:
       message: >
         😭主人，${CI_REPO} 第 ${CI_PIPELINE_NUMBER} 次构建失败了，快来修理下吧。
     when:
-      - event: [push, tag]
-        status: failure
+      - status: failure
