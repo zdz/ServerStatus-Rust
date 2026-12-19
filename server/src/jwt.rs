@@ -54,10 +54,12 @@ pub struct Keys {
 }
 
 impl Keys {
+    /// `secret` must not be empty; `config` replaces an empty `jwt_secret`
+    /// with a random one before this runs.
     pub fn new(secret: &[u8]) -> Self {
         Self {
-            encoding: EncodingKey::from_secret(secret),
-            decoding: DecodingKey::from_secret(secret),
+            encoding: EncodingKey::from_secret(secret).expect("jwt_secret must not be empty"),
+            decoding: DecodingKey::from_secret(secret).expect("jwt_secret must not be empty"),
         }
     }
 }
@@ -136,5 +138,25 @@ impl IntoResponse for AuthError {
             "error": error_message,
         }));
         (status, body).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // jsonwebtoken needs a crypto backend feature; without one, encode()
+    // panics at runtime ("no CryptoProvider"), which breaks admin login.
+    #[test]
+    fn encode_and_decode_round_trip() {
+        let keys = Keys::new(b"test-secret");
+        let claims = Claims {
+            sub: "dev@ssr.rs".to_owned(),
+            company: "Company".to_owned(),
+            exp: usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap() + 60,
+        };
+        let token = encode(&Header::default(), &claims, &keys.encoding).unwrap();
+        let data = decode::<Claims>(&token, &keys.decoding, &Validation::default()).unwrap();
+        assert_eq!(data.claims.sub, "dev@ssr.rs");
     }
 }
