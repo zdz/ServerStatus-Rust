@@ -28,6 +28,15 @@ static CU: &str = "cu.tz.cloudcpp.com:80";
 static CT: &str = "ct.tz.cloudcpp.com:80";
 static CM: &str = "cm.tz.cloudcpp.com:80";
 
+/// Startup retries when the server can't be resolved or reached yet.
+/// Backoff doubles from 2s up to 1024s, about 34 minutes in total.
+pub const MAX_CONNECT_RETRIES: u32 = 10;
+
+/// Delay before retry number `retry` (1-based).
+pub fn connect_retry_delay(retry: u32) -> Duration {
+    Duration::from_secs(2_u64.pow(retry))
+}
+
 #[derive(Default)]
 pub struct ClientConfig {
     ip_info: Option<IpInfo>,
@@ -224,20 +233,21 @@ fn http_report(args: &Args, stat_base: &mut StatRequest) -> Result<()> {
         }
     }
     let mut retries = 0;
-    let max_retries = 10; // Indicates a maximum of 1024s delay = 17 minutes
     let tcp_addr = loop {
-        match domain.to_socket_addrs() {
-            Ok(mut addrs) => break addrs.next().unwrap(),
-            Err(e) => {
-                if retries >= max_retries {
-                    return Err(Box::new(e)); // Return the error if retries are exhausted
-                }
-                retries += 1;
-                let delay = Duration::from_secs(2u64.pow(retries)); // Exponential backoff
-                eprintln!("Name resolution failed, retrying in {delay:?}...");
-                sleep(delay);
-            }
+        let err: GenericError = match domain.to_socket_addrs() {
+            Ok(mut addrs) => match addrs.next() {
+                Some(addr) => break addr,
+                None => format!("no address found for {domain}").into(),
+            },
+            Err(e) => Box::new(e),
+        };
+        if retries >= MAX_CONNECT_RETRIES {
+            return Err(err);
         }
+        retries += 1;
+        let delay = connect_retry_delay(retries);
+        eprintln!("Name resolution failed ({err}), retrying in {delay:?}...");
+        sleep(delay);
     };
     let (ipv4, ipv6) = (tcp_addr.is_ipv4(), tcp_addr.is_ipv6());
     if ipv4 {
