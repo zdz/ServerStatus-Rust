@@ -9,7 +9,6 @@ description = "A simple server monitoring tool"
 keywords = ["stat_common", "serverstatus", "monitor"]
 license = "Apache-2.0"
 readme = "../README.md"
-homepage = "https://github.com/zdz/ServerStatus-Rust"
 repository = "https://github.com/zdz/ServerStatus-Rust"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
