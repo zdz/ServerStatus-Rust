@@ -1,0 +1,46 @@
+depends_on:
+  - build
+  - manifest
+
+skip_clone: true
+
+labels:
+  platform: linux/amd64
+
+when:
+  - event: tag
+    status: [success, failure]
+
+steps:
+  # Keep the existing WeChat plugin and secret names. Supply explicit messages
+  # and the Woodpecker URL; its Drone-specific template context is not available.
+  notify-success:
+    image: lizheming/drone-wechat
+    pull: true
+    settings: &wechat-settings
+      corpid:
+        from_secret: corpid
+      corp_secret:
+        from_secret: corp_secret
+      agent_id:
+        from_secret: agent_id
+      to_user: "@all"
+      msg_url: ${CI_PIPELINE_URL}
+      title: >
+        ✅ ${CI_REPO} 第 ${CI_PIPELINE_NUMBER} 次构建成功！
+      message: >
+        😊主人，${CI_REPO} 第 ${CI_PIPELINE_NUMBER} 次构建成功，多架构（amd64、arm64）镜像已发布至 idoge/stat_server。
+    when:
+      - status: success
+
+  notify-failure:
+    image: lizheming/drone-wechat
+    pull: true
+    settings:
+      <<: *wechat-settings
+      title: >
+        ❌ ${CI_REPO} 第 ${CI_PIPELINE_NUMBER} 次构建失败了，快来修理下吧。
+      message: >
+        😭主人，${CI_REPO} 第 ${CI_PIPELINE_NUMBER} 次构建失败了，快来修理下吧。
+    when:
+      - status: failure

@@ -1,7 +1,7 @@
 #![deny(warnings)]
 use anyhow::Result;
 use log::{error, info};
-use minijinja::context;
+use minijinja::{context, value::Serde};
 use reqwest;
 use serde::{Deserialize, Serialize};
 use serde_json;
@@ -37,7 +37,7 @@ impl WeChat {
     pub fn new(cfg: &'static Config) -> Self {
         let o = Self {
             config: cfg,
-            http_client: reqwest::Client::new(),
+            http_client: crate::crypto::http_client(),
         };
         add_template(KIND, get_tag(&Event::NodeUp), o.config.online_tpl.clone());
         add_template(KIND, get_tag(&Event::NodeDown), o.config.offline_tpl.clone());
@@ -118,7 +118,7 @@ impl crate::notifier::Notifier for WeChat {
         render_template(
             self.kind(),
             get_tag(e),
-            context!(host => stat, config => self.config, ip_info => stat.ip_info, sys_info => stat.sys_info),
+            context!(host => Serde(stat), config => Serde(&self.config), ip_info => Serde(&stat.ip_info), sys_info => Serde(&stat.sys_info)),
             true,
         )
         .map(|content| match *e {

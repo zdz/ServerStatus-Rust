@@ -40,26 +40,26 @@
         }).addTo(map);
 
 
-        {% for host in resp.servers %}
-        {% if host.ip_info.lat is defined %}
-
-        L.marker([{{ host.ip_info.lat }}, {{ host.ip_info.lon }}]).addTo(map).bindPopup(
-            `<pre>
-continent: {{ host.ip_info.continent |e }}
-country: {{ host.ip_info.country |e }}
-region: {{ host.ip_info.region_name |e }}
-city: {{ host.ip_info.city |e }}
-isp: {{ host.ip_info.isp |e }}
-org: {{ host.ip_info.org |e }}
-as: {{ host.ip_info.as |e }}
-asname: {{ host.ip_info.asname |e }}
-ip: {{ host.ip_info.query |e }}
-source: {{ host.ip_info.source |e }}
-name: {{ host.name |e }} - {{ host.alias |e }}
-</pre>`);
-
-        {% endif %}
-        {% endfor %}
+        // Host data is reported by the monitored nodes: hand it to JS as JSON
+        // and show it with textContent, never by building HTML from it.
+        var servers = {{ resp.servers | tojson }};
+        var fields = [
+            ["continent", "continent"], ["country", "country"], ["region", "region_name"],
+            ["city", "city"], ["isp", "isp"], ["org", "org"], ["as", "as"],
+            ["asname", "asname"], ["ip", "query"], ["source", "source"]
+        ];
+        function str(v) { return v === undefined || v === null ? "" : String(v); }
+        servers.forEach(function (host) {
+            var ip = host.ip_info;
+            if (!ip || typeof ip.lat !== "number" || typeof ip.lon !== "number") {
+                return;
+            }
+            var lines = fields.map(function (f) { return f[0] + ": " + str(ip[f[1]]); });
+            lines.push("name: " + str(host.name) + " - " + str(host.alias));
+            var pre = document.createElement("pre");
+            pre.textContent = lines.join("\n");
+            L.marker([ip.lat, ip.lon]).addTo(map).bindPopup(pre);
+        });
 
     </script>
 </body>

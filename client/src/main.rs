@@ -10,10 +10,10 @@ use std::net::ToSocketAddrs;
 use std::process;
 use std::sync::Mutex;
 use std::thread;
+use std::thread::sleep;
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::time;
-use std::thread::sleep;
 
 use stat_common::server_status::{IpInfo, StatRequest, SysInfo};
 type GenericError = Box<dyn std::error::Error + Send + Sync>;
@@ -22,11 +22,21 @@ mod geoip;
 mod grpc;
 mod status;
 mod sys_info;
+mod tls;
 mod vnstat;
 
 static CU: &str = "cu.tz.cloudcpp.com:80";
 static CT: &str = "ct.tz.cloudcpp.com:80";
 static CM: &str = "cm.tz.cloudcpp.com:80";
+
+/// Startup retries when the server can't be resolved or reached yet.
+/// Backoff doubles from 2s up to 1024s, about 34 minutes in total.
+pub const MAX_CONNECT_RETRIES: u32 = 10;
+
+/// Delay before retry number `retry` (1-based).
+pub fn connect_retry_delay(retry: u32) -> Duration {
+    Duration::from_secs(2_u64.pow(retry))
+}
 
 #[derive(Default)]
 pub struct ClientConfig {
@@ -177,7 +187,7 @@ pub struct Args {
 }
 
 impl Args {
-    #[must_use] 
+    #[must_use]
     pub fn skip_iface(&self, name: &str) -> bool {
         if !self.iface.is_empty() {
             if self.iface.iter().any(|fa| name.eq(fa)) {
@@ -185,10 +195,7 @@ impl Args {
             }
             return true;
         }
-        if self.exclude_iface.iter().any(|sk| name.contains(sk)) {
-            return true;
-        }
-        false
+        self.exclude_iface.iter().any(|sk| name.contains(sk))
     }
 }
 
@@ -227,20 +234,21 @@ fn http_report(args: &Args, stat_base: &mut StatRequest) -> Result<()> {
         }
     }
     let mut retries = 0;
-    let max_retries = 10; // Indicates a maximum of 1024s delay = 17 minutes
     let tcp_addr = loop {
-        match domain.to_socket_addrs() {
-            Ok(mut addrs) => break addrs.next().unwrap(),
-            Err(e) => {
-                if retries >= max_retries {
-                    return Err(Box::new(e)); // Return the error if retries are exhausted
-                }
-                retries += 1;
-                let delay = Duration::from_secs(2u64.pow(retries)); // Exponential backoff
-                eprintln!("Name resolution failed, retrying in {delay:?}...");
-                sleep(delay);
-            }
+        let err: GenericError = match domain.to_socket_addrs() {
+            Ok(mut addrs) => match addrs.next() {
+                Some(addr) => break addr,
+                None => format!("no address found for {domain}").into(),
+            },
+            Err(e) => Box::new(e),
+        };
+        if retries >= MAX_CONNECT_RETRIES {
+            return Err(err);
         }
+        retries += 1;
+        let delay = connect_retry_delay(retries);
+        eprintln!("Name resolution failed ({err}), retrying in {delay:?}...");
+        sleep(delay);
     };
     let (ipv4, ipv6) = (tcp_addr.is_ipv4(), tcp_addr.is_ipv6());
     if ipv4 {
@@ -250,7 +258,7 @@ fn http_report(args: &Args, stat_base: &mut StatRequest) -> Result<()> {
         stat_base.online6 = ipv6;
     }
 
-    let mut http_client_builder = reqwest::Client::builder()
+    let mut http_client_builder = crate::tls::http_client_builder()
         .pool_max_idle_per_host(1)
         .connect_timeout(Duration::from_secs(5))
         .user_agent(format!("{}/{}", env!("CARGO_BIN_NAME"), env!("CARGO_PKG_VERSION")));
@@ -345,6 +353,7 @@ async fn refresh_ip_info(args: &Args) {
 #[tokio::main]
 async fn main() -> Result<()> {
     pretty_env_logger::init();
+    tls::install_crypto_provider();
     let mut args = Args::parse();
     args.iface.retain(|e| !e.trim().is_empty());
     args.exclude_iface.retain(|e| !e.trim().is_empty());
@@ -358,10 +367,9 @@ async fn main() -> Result<()> {
         process::exit(0);
     }
 
-    // support check
-    #[allow(clippy::assertions_on_constants)]
-    {
-        assert!(sysinfo::IS_SUPPORTED_SYSTEM, "当前系统不支持，请切换到Python跨平台版本!");
+    // support check (sysinfo 0.40 removed IS_SUPPORTED_SYSTEM)
+    if let Err(sysinfo::Error::Unsupported) = sysinfo::System::new() {
+        panic!("当前系统不支持，请切换到Python跨平台版本!");
     }
 
     let sys_info = sys_info::collect_sys_info(&args);

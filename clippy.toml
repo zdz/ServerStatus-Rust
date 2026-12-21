@@ -1,0 +1,8 @@
+# ring is the only crypto backend and reqwest is built with
+# "rustls-no-provider", so a client must come from the crate's helper,
+# which installs the provider first.
+disallowed-methods = [
+    { path = "reqwest::Client::new", reason = "use tls::http_client_builder() / crypto::http_client()" },
+    { path = "reqwest::Client::builder", reason = "use tls::http_client_builder() / crypto::http_client()" },
+    { path = "reqwest::ClientBuilder::new", reason = "use tls::http_client_builder() / crypto::http_client()" },
+]

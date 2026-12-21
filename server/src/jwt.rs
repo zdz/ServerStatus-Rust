@@ -18,6 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::G_CONFIG;
 
 pub static KEYS: Lazy<Keys> = Lazy::new(|| {
+    crate::crypto::install_providers();
     let cfg = G_CONFIG.get().unwrap();
     Keys::new(cfg.jwt_secret.as_ref().unwrap().as_bytes())
 });
@@ -38,7 +39,8 @@ pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody
         sub: "dev@ssr.rs".to_owned(),
         company: "Company".to_owned(),
         // Mandatory expiry time as UTC timestamp
-        exp: usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap_or(usize::MAX) + 7 * 24 * 3600,
+        exp: usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap_or(usize::MAX)
+            + 7 * 24 * 3600,
     };
     // Create the authorization token
     let token = encode(&Header::default(), &claims, &KEYS.encoding).map_err(|_| AuthError::TokenCreation)?;
@@ -53,10 +55,12 @@ pub struct Keys {
 }
 
 impl Keys {
+    /// `secret` must not be empty; `config` replaces an empty `jwt_secret`
+    /// with a random one before this runs.
     pub fn new(secret: &[u8]) -> Self {
         Self {
-            encoding: EncodingKey::from_secret(secret),
-            decoding: DecodingKey::from_secret(secret),
+            encoding: EncodingKey::from_secret(secret).expect("jwt_secret must not be empty"),
+            decoding: DecodingKey::from_secret(secret).expect("jwt_secret must not be empty"),
         }
     }
 }
@@ -135,5 +139,49 @@ impl IntoResponse for AuthError {
             "error": error_message,
         }));
         (status, body).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // jsonwebtoken has no backend of its own here: without the ring provider
+    // from crate::crypto, encode() panics and takes admin login down.
+    #[test]
+    fn encode_and_decode_round_trip() {
+        crate::crypto::install_providers();
+        let keys = Keys::new(b"test-secret");
+        let claims = Claims {
+            sub: "dev@ssr.rs".to_owned(),
+            company: "Company".to_owned(),
+            exp: usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap() + 60,
+        };
+        let token = encode(&Header::default(), &claims, &keys.encoding).unwrap();
+        let data = decode::<Claims>(&token, &keys.decoding, &Validation::default()).unwrap();
+        assert_eq!(data.claims.sub, "dev@ssr.rs");
+    }
+
+    #[test]
+    fn rejects_tampered_or_foreign_tokens() {
+        crate::crypto::install_providers();
+        let keys = Keys::new(b"test-secret");
+        let claims = Claims {
+            sub: "dev@ssr.rs".to_owned(),
+            company: "Company".to_owned(),
+            exp: usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap() + 60,
+        };
+        let token = encode(&Header::default(), &claims, &keys.encoding).unwrap();
+
+        // Signed with another secret.
+        let other = Keys::new(b"other-secret");
+        assert!(decode::<Claims>(&token, &other.decoding, &Validation::default()).is_err());
+
+        // Signature byte flipped.
+        let mut tampered = token.into_bytes();
+        let last = tampered.len() - 1;
+        tampered[last] = if tampered[last] == b'A' { b'B' } else { b'A' };
+        let tampered = String::from_utf8(tampered).unwrap();
+        assert!(decode::<Claims>(&tampered, &keys.decoding, &Validation::default()).is_err());
     }
 }

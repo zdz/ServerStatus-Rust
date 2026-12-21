@@ -52,14 +52,16 @@ fn now_str() -> ImmutableString {
 
 #[allow(clippy::needless_pass_by_value)]
 fn to_json(o: Dynamic) -> ImmutableString {
-    serde_json::to_string(&o).map(std::convert::Into::into).unwrap_or_default()
+    serde_json::to_string(&o)
+        .map(std::convert::Into::into)
+        .unwrap_or_default()
 }
 
 impl Webhook {
     pub fn new(cfg: &'static Config) -> Self {
         let mut o = Self {
             config: cfg,
-            http_client: reqwest::Client::new(),
+            http_client: crate::crypto::http_client(),
             engine: Engine::new(),
             ast_list: Vec::new(),
         };

@@ -28,6 +28,7 @@ use tower_http::cors::{Any, CorsLayer};
 mod assets;
 mod auth;
 mod config;
+mod crypto;
 mod grpc;
 mod http;
 mod jinja;
@@ -105,6 +106,7 @@ pub async fn shutdown_signal() {
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     pretty_env_logger::init();
+    crypto::install_providers();
     let args = Args::parse();
 
     eprintln!("✨ {} {}", env!("CARGO_BIN_NAME"), env!("APP_VERSION"));
@@ -112,8 +114,8 @@ async fn main() -> Result<(), anyhow::Error> {
     // config test
     if args.config_test {
         config::test_from_file(&args.config).unwrap();
-        eprintln!("✨ the conf file {} syntax is ok", &args.config);
-        eprintln!("✨ the conf file {} test is successful", &args.config);
+        eprintln!("✨ the conf file {} syntax is ok", args.config);
+        eprintln!("✨ the conf file {} test is successful", args.config);
         process::exit(0);
     }
 
@@ -124,7 +126,7 @@ async fn main() -> Result<(), anyhow::Error> {
         eprintln!("✨ run in cloud mode, load config from env");
         config::from_env()
     } else {
-        eprintln!("✨ run in normal mode, load conf from local file `{}", &args.config);
+        eprintln!("✨ run in normal mode, load conf from local file `{}", args.config);
         config::from_file(&args.config)
     } {
         debug!("{}", serde_json::to_string_pretty(&cfg).unwrap());

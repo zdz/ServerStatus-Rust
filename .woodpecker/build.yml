@@ -1,0 +1,25 @@
+# stat_server image, one workflow per architecture, run in parallel.
+# Kaniko cannot emulate other CPUs, so each one runs on a native agent:
+# an agent labelled platform=linux/arm64 is required for the arm64 build.
+#
+# Runs only for tags (not for branch pushes or pull requests):
+#   tag v1.8.3 -> idoge/stat_server:{1.8.3,1.8,1}-linux-{amd64,arm64}
+matrix:
+  ARCH: [amd64, arm64]
+
+labels:
+  platform: linux/${ARCH}
+
+when:
+  - event: tag
+
+steps:
+  - name: publish-release
+    image: ghcr.io/osscontainertools/kaniko:debug
+    environment:
+      DOCKER_USERNAME:
+        from_secret: docker_username
+      DOCKER_PASSWORD:
+        from_secret: docker_password
+    commands:
+      - /busybox/sh scripts/ci/kaniko.sh ${ARCH}

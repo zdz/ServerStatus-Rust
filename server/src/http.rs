@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use minijinja::context;
+use minijinja::{context, value::Serde};
 use prettytable::Table;
 use prost::Message;
 use serde_json::{json, Value};
@@ -54,23 +54,36 @@ pub async fn admin_api(_claims: jwt::Claims, Path(path): Path<String>) -> Json<V
     Json(json!({ "code": 0, "message": "ok" }))
 }
 
+// The ".html" suffix turns on minijinja's HTML auto-escaping for those
+// templates: they render data reported by monitored hosts.
 #[allow(clippy::unnecessary_wraps)]
 pub fn init_jinja_tpl() -> Result<(), anyhow::Error> {
     let detail_data = Asset::get("/jinja/detail.jinja.html").expect("detail.jinja.html not found");
     let detail_html: String = String::from_utf8(detail_data.data.into()).unwrap();
-    jinja::add_template(KIND, "detail", detail_html);
+    jinja::add_template(KIND, "detail.html", detail_html);
 
     let map_data = Asset::get("/jinja/map.jinja.html").expect("map.jinja.html not found");
     let map_html: String = String::from_utf8(map_data.data.into()).unwrap();
-    jinja::add_template(KIND, "map", map_html);
+    jinja::add_template(KIND, "map.html", map_html);
 
     let client_init_sh = Asset::get("/jinja/client-init.jinja.sh").expect("client-init.jinja.sh not found");
     let client_init_sh_s: String = String::from_utf8(client_init_sh.data.into()).unwrap();
-    jinja::add_template(KIND, "client-init", client_init_sh_s);
+    jinja::add_template(KIND, "client-init.sh", client_init_sh_s);
     Ok(())
 }
 
 #[allow(clippy::too_many_lines)]
+/// Characters allowed in values written into the client init shell script:
+/// letters, digits, any non-ASCII character (e.g. Chinese aliases) and a few
+/// punctuation marks that the shell does not interpret inside a word.
+fn is_shell_safe(s: &str) -> bool {
+    s.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || (!c.is_ascii() && !c.is_control() && !c.is_whitespace())
+            || "-_.:/@%+=,!#^~".contains(c)
+    })
+}
+
 pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<HashMap<String, String>>) -> Response {
     // dbg!(&params);
 
@@ -83,6 +96,12 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
 
     if pass.is_empty() || (uid.is_empty() && gid.is_empty()) || (uid.is_empty() && alias.is_empty()) {
         return (StatusCode::UNAUTHORIZED, StatusCode::UNAUTHORIZED.to_string()).into_response();
+    }
+
+    // Every value below ends up unquoted in a shell script (and in a systemd
+    // ExecStart line), so only accept characters with no meaning to the shell.
+    if let Some((k, _)) = params.iter().find(|(_, v)| !is_shell_safe(v)) {
+        return (StatusCode::BAD_REQUEST, format!("invalid characters in parameter `{k}`")).into_response();
     }
 
     // auth
@@ -134,6 +153,9 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
             })
         });
         server_url = format!("{scheme}://{domain}/report");
+    }
+    if !is_shell_safe(&server_url) || !is_shell_safe(&workspace) {
+        return (StatusCode::BAD_REQUEST, "invalid server url or workspace").into_response();
     }
 
     let debug = params.get("debug").is_some_and(|p| p.eq("1"));
@@ -231,7 +253,7 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
 
     jinja::render_template(
         KIND,
-        "client-init",
+        "client-init.sh",
         context!(
             pass => pass, uid => uid, gid => gid, alias => alias,
             vnstat => vnstat, weight => weight, cn => cn,
@@ -268,7 +290,7 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
 fn render_jinja_ht_tpl(tag: &'static str) -> Response {
     let o = G_STATS_MGR.get().unwrap().get_all_info().unwrap();
 
-    jinja::render_template(KIND, tag, context!(resp => &o), false)
+    jinja::render_template(KIND, tag, context!(resp => Serde(&o)), false)
         .map(|contents| {
             //
             ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], contents).into_response()
@@ -286,7 +308,7 @@ pub async fn get_map(
     // _claims: jwt::Claims
     _auth: auth::AdminAuth,
 ) -> Response {
-    render_jinja_ht_tpl("map")
+    render_jinja_ht_tpl("map.html")
 }
 
 #[allow(clippy::too_many_lines)]
@@ -398,7 +420,7 @@ pub async fn get_detail(
     }
     // table.printstd();
 
-    jinja::render_template(KIND, "detail", context!(pretty_content => table.to_string()), true)
+    jinja::render_template(KIND, "detail.html", context!(pretty_content => table.to_string()), true)
         .map(|contents| {
             //
             ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], contents).into_response()
@@ -456,4 +478,52 @@ pub async fn report(_auth: auth::HostAuth, req_header: HeaderMap, body: Bytes) -
     }
 
     StatusCode::OK
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    // Payloads from GHSA-6p4g-whg8-cg7v, plus ones aimed at a JS string.
+    const XSS: &str = "</pre><script>alert(1)</script>";
+    const XSS_JS: &str = "`${alert(2)}`</script><script>alert(3)</script>";
+
+    fn render(tag: &str, ctx: minijinja::Value) -> String {
+        init_jinja_tpl().unwrap();
+        jinja::render_template(KIND, tag, ctx, false).unwrap()
+    }
+
+    #[test]
+    fn detail_escapes_host_data() {
+        let html = render("detail.html", context!(pretty_content => XSS));
+        assert!(!html.contains("<script>"), "{html}");
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;"), "{html}");
+    }
+
+    #[test]
+    fn map_keeps_host_data_out_of_markup() {
+        let servers = json!({"servers": [{
+            "name": XSS, "alias": XSS_JS,
+            "ip_info": {"lat": 1.5, "lon": 2.5, "city": XSS_JS, "isp": XSS}
+        }]});
+        let html = render("map.html", context!(resp => minijinja::value::Serde(&servers)));
+        // The only script tags are the template's own.
+        assert_eq!(html.matches("<script").count(), 2, "{html}");
+        assert_eq!(html.matches("</script>").count(), 2, "{html}");
+        assert!(!html.contains("alert(3)</"), "{html}");
+        // No template literal to break out of.
+        assert!(!html.contains("bindPopup(\n            `"), "{html}");
+        assert!(html.contains(r#""lat":1.5"#) || html.contains(r#""lat": 1.5"#), "{html}");
+    }
+
+    #[test]
+    fn shell_safe_values() {
+        for ok in ["h1", "group-a", "node_01.example.com", "上海-电信", "127.0.0.1:9394", "p@ss!word#1", "a,b"] {
+            assert!(is_shell_safe(ok), "{ok}");
+        }
+        for bad in ["a b", "x;id", "$(id)", "`id`", "a'b", "a\"b", "a\\b", "a\nb", "a|b", "a&b", "a>b", "*", "a$b"] {
+            assert!(!is_shell_safe(bad), "{bad:?}");
+        }
+    }
 }

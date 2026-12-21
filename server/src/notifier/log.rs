@@ -1,7 +1,7 @@
 #![deny(warnings)]
 use anyhow::Result;
 use chrono::Local;
-use minijinja::context;
+use minijinja::{context, value::Serde};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -52,6 +52,14 @@ impl crate::notifier::Notifier for Log {
             .to_string_lossy()
             .to_string();
 
+        // Write the record and its newline in one call: notifications for
+        // several hosts run as concurrent tasks, and separate writes let their
+        // records interleave on one line.
+        let mut record = content;
+        if !record.ends_with('\n') {
+            record.push('\n');
+        }
+
         let handle = NOTIFIER_HANDLE.lock().unwrap().as_ref().unwrap().clone();
         handle.spawn(async move {
             //
@@ -63,17 +71,9 @@ impl crate::notifier::Notifier for Log {
                 .await
                 .unwrap_or_else(|_| panic!("can't create log `{log_file}"));
 
-            let _ = file
-                .write(content.as_bytes())
+            file.write_all(record.as_bytes())
                 .await
                 .unwrap_or_else(|_| panic!("can't write log `{log_file}"));
-
-            if !content.ends_with('\n') {
-                let _ = file
-                    .write(b"\n")
-                    .await
-                    .unwrap_or_else(|_| panic!("can't write log `{log_file}"));
-            }
 
             file.flush()
                 .await
@@ -86,7 +86,7 @@ impl crate::notifier::Notifier for Log {
         render_template(
             self.kind(),
             "tpl",
-            context!(event => e, host => stat, config => self.config, ip_info => stat.ip_info, sys_info => stat.sys_info),
+            context!(event => Serde(e), host => Serde(stat), config => Serde(&self.config), ip_info => Serde(&stat.ip_info), sys_info => Serde(&stat.sys_info)),
             true,
         )
         .map(|content| self.send_notify(content).unwrap())

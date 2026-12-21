@@ -32,7 +32,7 @@ pub async fn do_http_req<T>(ip_api_url: &'static str, args: &Args) -> Result<IpI
 where
     T: for<'de> Deserialize<'de> + Default + Clone + Send + Sync + 'static + Into<IpInfo>,
 {
-    let http_client = reqwest::Client::builder()
+    let http_client = crate::tls::http_client_builder()
         .pool_max_idle_per_host(1)
         .connect_timeout(Duration::from_secs(5))
         .user_agent(random_agent())

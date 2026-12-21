@@ -224,8 +224,7 @@ mod tests {
 
     #[test]
     fn test_json_v1_d31() {
-        // v1.15 版本不支持参数 --json d 31
-        assert!(true);
+        // v1.15 版本不支持参数 --json d 31，无需测试
     }
 
     #[test]
