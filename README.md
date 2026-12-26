@@ -441,6 +441,8 @@ pip install psutil requests py-cpuinfo
 
 python3 stat_client.py -h
 python3 stat_client.py -a "http://127.0.0.1:8080/report" -u h1 -p p1
+# --interval 指定数据上报间隔（秒），默认 1
+python3 stat_client.py -a "http://127.0.0.1:8080/report" -u h1 -p p1 --interval 3
 ```
 </details>
 
