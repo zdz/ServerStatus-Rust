@@ -101,7 +101,11 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
     // Every value below ends up unquoted in a shell script (and in a systemd
     // ExecStart line), so only accept characters with no meaning to the shell.
     if let Some((k, _)) = params.iter().find(|(_, v)| !is_shell_safe(v)) {
-        return (StatusCode::BAD_REQUEST, format!("invalid characters in parameter `{k}`")).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            format!("invalid characters in parameter `{k}`"),
+        )
+            .into_response();
     }
 
     // auth
@@ -514,15 +518,28 @@ mod tests {
         assert!(!html.contains("alert(3)</"), "{html}");
         // No template literal to break out of.
         assert!(!html.contains("bindPopup(\n            `"), "{html}");
-        assert!(html.contains(r#""lat":1.5"#) || html.contains(r#""lat": 1.5"#), "{html}");
+        assert!(
+            html.contains(r#""lat":1.5"#) || html.contains(r#""lat": 1.5"#),
+            "{html}"
+        );
     }
 
     #[test]
     fn shell_safe_values() {
-        for ok in ["h1", "group-a", "node_01.example.com", "上海-电信", "127.0.0.1:9394", "p@ss!word#1", "a,b"] {
+        for ok in [
+            "h1",
+            "group-a",
+            "node_01.example.com",
+            "上海-电信",
+            "127.0.0.1:9394",
+            "p@ss!word#1",
+            "a,b",
+        ] {
             assert!(is_shell_safe(ok), "{ok}");
         }
-        for bad in ["a b", "x;id", "$(id)", "`id`", "a'b", "a\"b", "a\\b", "a\nb", "a|b", "a&b", "a>b", "*", "a$b"] {
+        for bad in [
+            "a b", "x;id", "$(id)", "`id`", "a'b", "a\"b", "a\\b", "a\nb", "a|b", "a&b", "a>b", "*", "a$b",
+        ] {
             assert!(!is_shell_safe(bad), "{bad:?}");
         }
     }
