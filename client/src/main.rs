@@ -25,9 +25,9 @@ mod sys_info;
 mod tls;
 mod vnstat;
 
-static CU: &str = "cu.tz.cloudcpp.com:80";
-static CT: &str = "ct.tz.cloudcpp.com:80";
-static CM: &str = "cm.tz.cloudcpp.com:80";
+static CU: &str = "gd-cu-v4.ip.zstaticcdn.com:80";
+static CT: &str = "gd-ct-v4.ip.zstaticcdn.com:80";
+static CM: &str = "gd-cm-v4.ip.zstaticcdn.com:80";
 
 /// Startup retries when the server can't be resolved or reached yet.
 /// Backoff doubles from 2s up to 1024s, about 34 minutes in total.

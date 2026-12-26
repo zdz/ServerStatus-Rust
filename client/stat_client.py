@@ -27,9 +27,9 @@ from datetime import datetime
 from requests.auth import HTTPBasicAuth
 from optparse import OptionParser
 
-CU = "cu.tz.cloudcpp.com:80"
-CT = "ct.tz.cloudcpp.com:80"
-CM = "cm.tz.cloudcpp.com:80"
+CU = "gd-cu-v4.ip.zstaticcdn.com:80"
+CT = "gd-ct-v4.ip.zstaticcdn.com:80"
+CM = "gd-cm-v4.ip.zstaticcdn.com:80"
 IFACE_IGNORE_LIST = ["lo", "tun", "docker",
                      "vnet", "veth", "vmbr", "kube", "br-"]
 

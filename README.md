@@ -373,9 +373,9 @@ OPTIONS:
     -6, --ipv6                   ipv6 only, default:false
     -a, --addr <ADDR>            [default: http://127.0.0.1:8080/report]
         --alias <ALIAS>          alias for host [default: unknown]
-        --cm <CM_ADDR>           China Mobile probe addr [default: cm.tz.cloudcpp.com:80]
-        --ct <CT_ADDR>           China Telecom probe addr [default: ct.tz.cloudcpp.com:80]
-        --cu <CU_ADDR>           China Unicom probe addr [default: cu.tz.cloudcpp.com:80]
+        --cm <CM_ADDR>           China Mobile probe addr [default: gd-cm-v4.ip.zstaticcdn.com:80]
+        --ct <CT_ADDR>           China Telecom probe addr [default: gd-ct-v4.ip.zstaticcdn.com:80]
+        --cu <CU_ADDR>           China Unicom probe addr [default: gd-cu-v4.ip.zstaticcdn.com:80]
         --disable-extra          disable extra info report, default:false
         --disable-notify         disable notify, default:false
         --disable-ping           disable ping, default:false
@@ -537,14 +537,14 @@ cargo build --release
 
 ```bash
 # 例如自定义移动探测地址，用 --cm 指定地址
-./stat_client -a "grpc://127.0.0.1:9394" -u h1 -p p1 --cm=cm.tz.cloudcpp.com:80
+./stat_client -a "grpc://127.0.0.1:9394" -u h1 -p p1 --cm=gd-cm-v4.ip.zstaticcdn.com:80
 
 # 电信联通参数可以使用 -h 命令查看
 ./stat_client -h
 OPTIONS:
-    --cm <CM_ADDR>    China Mobile probe addr [default: cm.tz.cloudcpp.com:80]
-    --ct <CT_ADDR>    China Telecom probe addr [default: ct.tz.cloudcpp.com:80]
-    --cu <CU_ADDR>    China Unicom probe addr [default: cu.tz.cloudcpp.com:80]
+    --cm <CM_ADDR>    China Mobile probe addr [default: gd-cm-v4.ip.zstaticcdn.com:80]
+    --ct <CT_ADDR>    China Telecom probe addr [default: gd-ct-v4.ip.zstaticcdn.com:80]
+    --cu <CU_ADDR>    China Unicom probe addr [default: gd-cu-v4.ip.zstaticcdn.com:80]
 ```
 </details>
 
