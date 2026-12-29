@@ -1,4 +1,4 @@
-FROM rust:1.100-alpine AS builder
+FROM rust:1.101-alpine AS builder
 
 WORKDIR /app
 COPY ./ /app

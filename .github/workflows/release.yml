@@ -37,7 +37,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           # Pinned to rust-version / the Dockerfile.
-          toolchain: "1.100"
+          toolchain: "1.101"
           targets: ${{ matrix.platform.target }}
 
       - name: Build python wheels - server
@@ -150,7 +150,7 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           # Pinned to rust-version / the Dockerfile.
-          toolchain: "1.100"
+          toolchain: "1.101"
           targets: ${{ matrix.platform.target }}
       - uses: Swatinem/rust-cache@v2
         with:
@@ -305,7 +305,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           # Pinned to rust-version / the Dockerfile.
-          toolchain: "1.100"
+          toolchain: "1.101"
           targets: ${{ matrix.platform.target }}
 
       # https://blog.rust-lang.org/2023/01/09/android-ndk-update-r25.html
