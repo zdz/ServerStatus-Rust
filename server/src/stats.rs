@@ -109,18 +109,24 @@ impl StatsMgr {
                         }
 
                         if let Ok(mut hosts_map) = hosts_map.lock() {
-                            let host = hosts_map.get(&stat_t.name);
-                            if host.is_none() || !host.unwrap().gid.eq(&stat_t.gid) {
-                                if let Some(group) = cfg.hosts_group_map.get(&stat_t.gid) {
-                                    // 名称不变，换组了，更新组配置 & last in/out
-                                    let mut inst = group.inst_host(&stat_t.name);
-                                    if let Some(o) = host {
-                                        inst.last_network_in = o.last_network_in;
-                                        inst.last_network_out = o.last_network_out;
-                                    }
-                                    hosts_map.insert(stat_t.name.clone(), inst);
-                                } else {
+                            match hosts_map.get(&stat_t.name) {
+                                Some(host) if host.gid == stat_t.gid => {}
+                                // A configured host, or a live member of another
+                                // group (dropped after group_gc): not this group's.
+                                Some(host) => {
+                                    warn!(
+                                        "reject group `{}` report for `{}`, taken by `{}`",
+                                        stat_t.gid,
+                                        stat_t.name,
+                                        if host.gid.is_empty() { "hosts" } else { &host.gid }
+                                    );
                                     continue;
+                                }
+                                None => {
+                                    let Some(group) = cfg.hosts_group_map.get(&stat_t.gid) else {
+                                        continue;
+                                    };
+                                    hosts_map.insert(stat_t.name.clone(), group.inst_host(&stat_t.name));
                                 }
                             }
                         }

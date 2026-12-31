@@ -10,7 +10,7 @@ use stat_common::server_status;
 use stat_common::server_status::server_status_server::{ServerStatus, ServerStatusServer};
 use stat_common::server_status::StatRequest;
 
-use crate::config::Config;
+use crate::config::{Config, Reporter};
 use crate::G_CONFIG;
 use crate::G_STATS_MGR;
 
@@ -20,6 +20,23 @@ pub struct ServerStatusSrv {}
 #[tonic::async_trait]
 impl ServerStatus for ServerStatusSrv {
     async fn report(&self, request: Request<StatRequest>) -> Result<Response<server_status::Response>, Status> {
+        // Set by check_auth; the credentials must belong to the host (or group) being reported.
+        let reporter = request
+            .extensions()
+            .get::<Reporter>()
+            .ok_or_else(|| Status::unauthenticated("invalid user/group && pass"))?;
+        let stat = request.get_ref();
+        if !G_CONFIG
+            .get()
+            .is_some_and(|cfg| cfg.may_report(reporter, &stat.name, &stat.gid))
+        {
+            warn!(
+                "reject report for `{}` (gid `{}`) from {reporter:?}",
+                stat.name, stat.gid
+            );
+            return Err(Status::permission_denied("credentials do not match the reported host"));
+        }
+
         if let Some(mgr) = G_STATS_MGR.get() {
             match serde_json::to_value(request.get_ref()) {
                 Ok(v) => {
@@ -38,35 +55,18 @@ impl ServerStatus for ServerStatusSrv {
     }
 }
 
-fn check_auth(req: Request<()>) -> Result<Request<()>, Status> {
-    let mut group_auth = false;
-    req.metadata().get("ssr-auth").map(|v| {
-        v.to_str().map(|s| {
-            group_auth = s.eq("group");
-        })
-    });
-
-    match req.metadata().get("authorization") {
-        Some(token) => {
-            let tuple = token.to_str().unwrap_or("").split("@_@").collect::<Vec<_>>();
-
-            if tuple.len() == 2 {
-                if let Some(cfg) = G_CONFIG.get() {
-                    if group_auth {
-                        if cfg.group_auth(tuple[0], tuple[1]) {
-                            return Ok(req);
-                        }
-                    } else if cfg.auth(tuple[0], tuple[1]) {
-                        return Ok(req);
-                    }
-                }
-            }
-
-            Err(Status::unauthenticated("invalid user/group && pass"))
-        }
-
-        _ => Err(Status::unauthenticated("invalid user/group && pass")),
-    }
+fn check_auth(mut req: Request<()>) -> Result<Request<()>, Status> {
+    let group = req.metadata().get("ssr-auth").and_then(|v| v.to_str().ok()) == Some("group");
+    let reporter = req
+        .metadata()
+        .get("authorization")
+        .and_then(|token| token.to_str().ok())
+        .and_then(|token| token.split_once("@_@"))
+        .and_then(|(user, pass)| G_CONFIG.get()?.reporter_auth(user, pass, group))
+        .ok_or_else(|| Status::unauthenticated("invalid user/group && pass"))?;
+    // Handed to `report`, which checks it against the payload.
+    req.extensions_mut().insert(reporter);
+    Ok(req)
 }
 
 pub async fn serv_grpc(cfg: &Config) -> anyhow::Result<()> {

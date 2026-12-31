@@ -109,15 +109,12 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
     }
 
     // auth
-    let mut auth_ok = false;
-    if let Some(cfg) = G_CONFIG.get() {
-        if gid.is_empty() {
-            auth_ok = cfg.auth(uid, pass);
-        } else {
-            auth_ok = cfg.group_auth(gid, pass);
-        }
-    }
-    if !auth_ok {
+    let (user, group) = if gid.is_empty() { (uid, false) } else { (gid, true) };
+    if G_CONFIG
+        .get()
+        .and_then(|cfg| cfg.reporter_auth(user, pass, group))
+        .is_none()
+    {
         return (StatusCode::UNAUTHORIZED, StatusCode::UNAUTHORIZED.to_string()).into_response();
     }
 
@@ -439,7 +436,7 @@ pub async fn get_detail(
 }
 
 // report
-pub async fn report(_auth: auth::HostAuth, req_header: HeaderMap, body: Bytes) -> impl IntoResponse {
+pub async fn report(auth::HostAuth(reporter): auth::HostAuth, req_header: HeaderMap, body: Bytes) -> impl IntoResponse {
     let mut json_data: Option<serde_json::Value> = None;
 
     let content_type_header = req_header.get(header::CONTENT_TYPE);
@@ -470,13 +467,21 @@ pub async fn report(_auth: auth::HostAuth, req_header: HeaderMap, body: Bytes) -
         }
     }
 
-    if json_data.is_none() {
+    let Some(data) = json_data else {
         error!("{}", "Invalid json data!");
         return StatusCode::BAD_REQUEST;
+    };
+
+    // The credentials must belong to the host (or group) being reported.
+    let name = data["name"].as_str().unwrap_or_default();
+    let gid = data["gid"].as_str().unwrap_or_default();
+    if !G_CONFIG.get().is_some_and(|cfg| cfg.may_report(&reporter, name, gid)) {
+        warn!("reject report for `{name}` (gid `{gid}`) from {reporter:?}");
+        return StatusCode::FORBIDDEN;
     }
 
     if let Some(mgr) = G_STATS_MGR.get() {
-        if mgr.report(json_data.unwrap()).is_err() {
+        if mgr.report(data).is_err() {
             return StatusCode::BAD_REQUEST;
         }
     }

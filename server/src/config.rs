@@ -147,19 +147,42 @@ pub struct Config {
     pub hosts_group_map: HashMap<String, HostGroup>,
 }
 
+/// Whose credentials a report was sent with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reporter {
+    /// A `[[hosts]]` entry, by name.
+    Host(String),
+    /// A `[[hosts_group]]` entry, by gid (`ssr-auth: group`).
+    Group(String),
+}
+
 impl Config {
-    pub fn auth(&self, user: &str, pass: &str) -> bool {
-        if let Some(o) = self.hosts_map.get(user) {
-            return pass.eq(o.password.as_str());
-        }
-        false
+    /// Checks agent credentials; `group` selects `[[hosts_group]]` over `[[hosts]]`.
+    pub fn reporter_auth(&self, user: &str, pass: &str, group: bool) -> Option<Reporter> {
+        let ok = if group {
+            self.hosts_group_map.get(user).is_some_and(|o| o.password == pass)
+        } else {
+            self.hosts_map.get(user).is_some_and(|o| o.password == pass)
+        };
+        ok.then(|| {
+            if group {
+                Reporter::Group(user.to_owned())
+            } else {
+                Reporter::Host(user.to_owned())
+            }
+        })
     }
-    pub fn group_auth(&self, gid: &str, pass: &str) -> bool {
-        if let Some(o) = self.hosts_group_map.get(gid) {
-            return pass.eq(o.password.as_str());
+
+    /// Whether `who` may report stats for host `name` in group `gid`:
+    /// a host only for itself; a group only for its own members, and
+    /// never under the name of a configured `[[hosts]]` entry.
+    pub fn may_report(&self, who: &Reporter, name: &str, gid: &str) -> bool {
+        match who {
+            Reporter::Host(user) => name == user && gid.is_empty(),
+            Reporter::Group(g) => gid == g && !name.is_empty() && !self.hosts_map.contains_key(name),
         }
-        false
     }
+
     pub fn admin_auth(&self, user: &str, pass: &str) -> bool {
         if let (Some(u), Some(p)) = (self.admin_user.as_ref(), self.admin_pass.as_ref()) {
             return user.eq(u.as_str()) && pass.eq(p.as_str());
@@ -243,4 +266,66 @@ pub fn test_from_file(cfg: &str) -> Result<Config> {
         .map(|contents| toml::from_str::<Config>(&contents))
         .unwrap()
         .map_err(anyhow::Error::new)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg() -> Config {
+        from_str(
+            r#"
+            admin_user = "admin"
+            admin_pass = "x"
+            jwt_secret = "x"
+            [[hosts]]
+            name = "h1"
+            password = "p1"
+            [[hosts]]
+            name = "h2"
+            password = "p2"
+            [[hosts_group]]
+            gid = "g1"
+            password = "pg1"
+            [[hosts_group]]
+            gid = "g2"
+            password = "pg2"
+            "#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn reporter_auth_checks_the_right_table() {
+        let c = cfg();
+        assert_eq!(c.reporter_auth("h1", "p1", false), Some(Reporter::Host("h1".into())));
+        assert_eq!(c.reporter_auth("h1", "p2", false), None);
+        assert_eq!(c.reporter_auth("g1", "pg1", true), Some(Reporter::Group("g1".into())));
+        // A group password is not a host password, and vice versa.
+        assert_eq!(c.reporter_auth("g1", "pg1", false), None);
+        assert_eq!(c.reporter_auth("h1", "p1", true), None);
+        assert_eq!(c.reporter_auth("nobody", "", false), None);
+    }
+
+    // GHSA-p9fq-8m7j-m589: credentials were not bound to the reported host.
+    #[test]
+    fn host_may_only_report_itself() {
+        let c = cfg();
+        let h1 = Reporter::Host("h1".into());
+        assert!(c.may_report(&h1, "h1", ""));
+        assert!(!c.may_report(&h1, "h2", ""), "spoof another host");
+        assert!(!c.may_report(&h1, "h1", "g1"), "join a group without its password");
+        assert!(!c.may_report(&h1, "evil", "g1"), "create a group member");
+    }
+
+    #[test]
+    fn group_may_only_report_its_members() {
+        let c = cfg();
+        let g1 = Reporter::Group("g1".into());
+        assert!(c.may_report(&g1, "any-node", "g1"));
+        assert!(!c.may_report(&g1, "h2", "g1"), "take over a configured host");
+        assert!(!c.may_report(&g1, "any-node", "g2"), "report into another group");
+        assert!(!c.may_report(&g1, "any-node", ""), "report as a plain host");
+        assert!(!c.may_report(&g1, "", "g1"), "empty name");
+    }
 }

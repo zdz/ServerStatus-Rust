@@ -10,6 +10,7 @@ use axum_extra::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::config::Reporter;
 use crate::G_CONFIG;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -20,8 +21,9 @@ pub struct BasicAuth {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AdminAuth(BasicAuth);
-#[derive(Debug, Serialize, Deserialize)]
-pub struct HostAuth(BasicAuth);
+/// An authenticated agent; the handler must check what it may report.
+#[derive(Debug)]
+pub struct HostAuth(pub Reporter);
 
 impl<S> FromRequestParts<S> for BasicAuth
 where
@@ -97,25 +99,11 @@ where
             .await
             .map_err(|_| StatusCode::UNAUTHORIZED.into_response())?;
 
-        let mut auth_ok = false;
-        let mut group_auth = false;
-        if let Some(ssr_auth) = parts.headers.get("ssr-auth").and_then(|header| header.to_str().ok()) {
-            group_auth = "group".eq(ssr_auth);
-        }
-        if let Some(cfg) = G_CONFIG.get() {
-            if group_auth {
-                auth_ok = cfg.group_auth(basic_auth.username(), basic_auth.password());
-            } else {
-                auth_ok = cfg.auth(basic_auth.username(), basic_auth.password());
-            }
-        }
-        if !auth_ok {
-            return Err(StatusCode::UNAUTHORIZED.into_response());
-        }
-
-        Ok(HostAuth(BasicAuth {
-            username: basic_auth.username().into(),
-            password: basic_auth.password().into(),
-        }))
+        let group = parts.headers.get("ssr-auth").and_then(|h| h.to_str().ok()) == Some("group");
+        G_CONFIG
+            .get()
+            .and_then(|cfg| cfg.reporter_auth(basic_auth.username(), basic_auth.password(), group))
+            .map(HostAuth)
+            .ok_or_else(|| StatusCode::UNAUTHORIZED.into_response())
     }
 }
