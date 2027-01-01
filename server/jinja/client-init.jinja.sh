@@ -148,6 +148,12 @@ function install_client_service() {
     fi
     chown -R ssr:ssr ${SSR_WORKSPACE}
 
+    # the report password lives in a root-only env file, not in ExecStart
+    say "write ${SSR_WORKSPACE}/client.env"
+    (umask 077 && printf 'SSR_PASS=%s\n' "${SSR_PASS}" > "${SSR_WORKSPACE}/client.env")
+    chown root:root "${SSR_WORKSPACE}/client.env"
+    chmod 600 "${SSR_WORKSPACE}/client.env"
+
     say "start install stat_client.service"
 
     # the unit stays root-owned
@@ -163,6 +169,7 @@ User=ssr
 Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory={{workspace}}
+EnvironmentFile={{workspace}}/client.env
 ExecStart={{workspace}}/stat_client {{unit_opts}}
 ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure

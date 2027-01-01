@@ -11,8 +11,10 @@ User=ssr
 Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory=/opt/ServerStatus
-# EnvironmentFile=/opt/ServerStatus/.env
-ExecStart=/opt/ServerStatus/stat_client -a "http://127.0.0.1:8080/report" -u h1 -p p1
+# Keep the report password out of ExecStart (and ps): put SSR_PASS=<password>
+# in this file, owned by root with mode 0600.
+EnvironmentFile=-/opt/ServerStatus/client.env
+ExecStart=/opt/ServerStatus/stat_client -a "http://127.0.0.1:8080/report" -u h1
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 # Group members (-g) keep their host id in .server_status_sys_id here.

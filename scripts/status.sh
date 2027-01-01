@@ -208,6 +208,8 @@ function ensure_ssr_user() {
         useradd --system --user-group --no-create-home --shell "$(command -v nologin || echo /bin/false)" ssr
     fi
     chown -R ssr:ssr "${working_dir}"
+    # the report password stays root-only
+    if [ -f "${client_dir}/client.env" ]; then chown root:root "${client_dir}/client.env"; fi
 }
 
 # 写入 systemd 配置
@@ -265,6 +267,12 @@ function write_client() {
     ensure_ssr_user
     local latest_version
     latest_version=$(get_latest_version)
+    # 上报密码写入仅 root 可读的环境文件，不出现在 ExecStart 和 ps 里
+    local esc_pass=${PASSWD//\\/\\\\}
+    esc_pass=${esc_pass//\"/\\\"}
+    (umask 077 && printf 'SSR_PASS="%s"\n' "$esc_pass" > "${client_dir}/client.env")
+    chown root:root "${client_dir}/client.env"
+    chmod 600 "${client_dir}/client.env"
     echo -e "${Info} 写入systemd配置中"
     cat >${client_conf} <<-EOF
 #Version=${latest_version}
@@ -278,7 +286,8 @@ User=ssr
 Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory=${working_dir}
-ExecStart=$client_file -a "${PROTOCOL}://${MASTER}" -u ${USER} -p ${PASSWD}
+EnvironmentFile=${client_dir}/client.env
+ExecStart=$client_file -a "${PROTOCOL}://${MASTER}" -u ${USER}
 ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
 # 组模式的主机 ID 保存在工作目录
@@ -623,9 +632,11 @@ function ssbakup() {
             systemctl stop stat_client
 
             mkdir -p $bak_dir
+            chmod 700 $bak_dir
 
             cp $client_file $bak_dir
             cp $client_conf $bak_dir
+            [ -f "$client_dir/client.env" ] && cp -p "$client_dir/client.env" $bak_dir
 
             systemctl start stat_client
             echo -e "${Info} 备份 Client 完成，文件路径：$bak_dir"
@@ -646,6 +657,7 @@ function ssbakup() {
 
             cp $client_file $bak_dir
             cp $client_conf $bak_dir
+            [ -f "$client_dir/client.env" ] && cp -p "$client_dir/client.env" $bak_dir
 
             systemctl start stat_client
             echo -e "${Info} 备份 Client 完成，文件路径：$bak_dir"
@@ -707,6 +719,7 @@ function restore_client(){
 
     cp $bak_dir/stat_client $client_file
     cp $bak_dir/stat_client.service $client_conf
+    [ -f "$bak_dir/client.env" ] && cp -p "$bak_dir/client.env" "$client_dir/client.env"
 
     chmod +x $client_file
     ensure_ssr_user

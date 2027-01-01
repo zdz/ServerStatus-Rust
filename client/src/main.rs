@@ -61,7 +61,14 @@ pub struct Args {
     addr: String,
     #[arg(short, long, env = "SSR_USER", default_value = "h1", help = "username")]
     user: String,
-    #[arg(short, long, env = "SSR_PASS", default_value = "p1", help = "password")]
+    #[arg(
+        short,
+        long,
+        env = "SSR_PASS",
+        hide_env_values = true,
+        default_value = "p1",
+        help = "password"
+    )]
     pass: String,
     #[arg(short = 'n', long, env = "SSR_VNSTAT", help = "enable vnstat, default:false")]
     vnstat: bool,

@@ -183,7 +183,9 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
     let exclude_iface = params.get("exclude-iface").unwrap_or(&invalid);
 
     // build client opts
-    let mut client_opts = format!(r#"-a "{server_url}" -p "{pass}""#);
+    // The password is not part of the options: the script writes it to an
+    // EnvironmentFile (root, 0600), so it stays out of ExecStart and `ps`.
+    let mut client_opts = format!(r#"-a "{server_url}""#);
     if debug {
         client_opts.push_str(" -d");
     }
