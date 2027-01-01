@@ -1,4 +1,11 @@
 #![deny(warnings)]
+// Exactly one sampler must be built in, or the client reports no data.
+#[cfg(all(feature = "native", feature = "sysinfo"))]
+compile_error!("features `native` and `sysinfo` exclude each other: use --no-default-features --features native");
+#[cfg(not(any(feature = "native", feature = "sysinfo")))]
+compile_error!("enable the `sysinfo` (default) or the `native` feature");
+#[cfg(all(feature = "native", not(target_os = "linux")))]
+compile_error!("the `native` feature only works on Linux");
 #[macro_use]
 extern crate log;
 extern crate pretty_env_logger;
@@ -6,7 +13,6 @@ use clap::Parser;
 use hyper::header;
 use once_cell::sync::Lazy;
 use prost::Message;
-use std::net::ToSocketAddrs;
 use std::process;
 use std::sync::Mutex;
 use std::thread;
@@ -226,20 +232,14 @@ fn sample_all(args: &Args, stat_base: &StatRequest) -> StatRequest {
 }
 
 fn http_report(args: &Args, stat_base: &mut StatRequest) -> Result<()> {
-    let mut domain = args.addr.split('/').collect::<Vec<&str>>()[2].to_owned();
-    if !domain.contains(':') {
-        if args.addr.contains("https") {
-            domain = format!("{domain}:443");
-        } else {
-            domain = format!("{domain}:80");
-        }
-    }
+    // Parsed as a URL so IPv6 literals ([::1]) and default ports work.
+    let url = reqwest::Url::parse(&args.addr).map_err(|e| format!("invalid server address `{}`: {e}", args.addr))?;
     let mut retries = 0;
     let tcp_addr = loop {
-        let err: GenericError = match domain.to_socket_addrs() {
-            Ok(mut addrs) => match addrs.next() {
+        let err: GenericError = match url.socket_addrs(|| None) {
+            Ok(addrs) => match addrs.into_iter().next() {
                 Some(addr) => break addr,
-                None => format!("no address found for {domain}").into(),
+                None => format!("no address found for {url}").into(),
             },
             Err(e) => Box::new(e),
         };
@@ -317,11 +317,21 @@ fn http_report(args: &Args, stat_base: &mut StatRequest) -> Result<()> {
                 .send()
                 .await
             {
+                Ok(resp) if resp.status().is_success() => {
+                    info!("report resp => {}", resp.status());
+                }
                 Ok(resp) => {
-                    info!("report resp => {resp:?}");
+                    let status = resp.status();
+                    let hint = match status.as_u16() {
+                        401 => " (wrong user/password, or -g missing for a group)",
+                        403 => " (credentials don't match the reported host)",
+                        400 => " (the server rejected the data; check client/server versions)",
+                        _ => "",
+                    };
+                    error!("report rejected => HTTP {status}{hint}");
                 }
                 Err(err) => {
-                    error!("report error => {err:?}");
+                    error!("report error => {}", err.without_url());
                 }
             }
         });
@@ -359,7 +369,9 @@ async fn main() -> Result<()> {
     args.iface.retain(|e| !e.trim().is_empty());
     args.exclude_iface.retain(|e| !e.trim().is_empty());
     if args.debug {
-        dbg!(&args);
+        let mut shown = args.clone();
+        shown.pass = "***".into();
+        dbg!(&shown);
     }
 
     if args.ip_info {
@@ -447,14 +459,21 @@ async fn main() -> Result<()> {
     }
     // dbg!(&stat_base);
 
+    // Reporting only returns on a fatal error; exit non-zero so systemd's
+    // Restart=on-failure brings the client back.
     if args.addr.starts_with("http") {
-        let result = http_report(&args, &mut stat_base);
-        dbg!(&result);
+        if let Err(err) = http_report(&args, &mut stat_base) {
+            eprintln!("❌ {err}");
+            process::exit(1);
+        }
     } else if args.addr.starts_with("grpc") {
-        let result = { grpc::report(&args, &mut stat_base).await };
-        dbg!(&result);
+        grpc::report(&args, &mut stat_base).await?;
     } else {
-        eprint!("invalid addr scheme!");
+        eprintln!(
+            "❌ invalid server address `{}`: must start with http(s):// or grpc(s)://",
+            args.addr
+        );
+        process::exit(1);
     }
 
     Ok(())

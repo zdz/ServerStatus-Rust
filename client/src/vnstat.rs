@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Context, Result};
 use chrono::{Datelike, Local};
 use serde::{Deserialize, Serialize};
 use std::process::Command;
@@ -70,12 +70,12 @@ pub struct VnstatJson {
     pub interfaces: Vec<Iface>,
 }
 
-fn calc_traffic(j: &VnstatJson, mr: bool, args: &Args) -> (u64, u64, u64, u64) {
+fn calc_traffic(j: &VnstatJson, mr: bool, args: &Args) -> Result<(u64, u64, u64, u64)> {
     let mut v1 = false;
     if j.jsonversion.eq("1") {
         v1 = true;
     } else if !j.jsonversion.eq("2") {
-        panic!("vnstat version number must be 1 or 2");
+        bail!("vnstat json version must be 1 or 2, got `{}`", j.jsonversion);
     }
 
     let local_now = Local::now();
@@ -96,7 +96,7 @@ fn calc_traffic(j: &VnstatJson, mr: bool, args: &Args) -> (u64, u64, u64, u64) {
         if mr {
             // month rotate, v2 only
             if v1 {
-                panic!("The parameter --json d 31 is not supported in v1.15");
+                bail!("--vnstat-mr needs vnstat 2.x (`--json d` is not supported in 1.x)");
             } else if cur_day >= args.vnstat_mr {
                 for d in &iface.traffic.day {
                     if d.date.year == cur_year && d.date.month == cur_month && d.date.day >= args.vnstat_mr {
@@ -142,43 +142,40 @@ fn calc_traffic(j: &VnstatJson, mr: bool, args: &Args) -> (u64, u64, u64, u64) {
     }
 
     let factor: u64 = if v1 { 1024 } else { 1 };
-    (
+    Ok((
         network_in * factor,
         network_out * factor,
         m_network_in * factor,
         m_network_out * factor,
-    )
+    ))
+}
+
+fn run_vnstat(args: &[&str]) -> Result<VnstatJson> {
+    let out = Command::new("/usr/bin/vnstat")
+        .args(args)
+        .output()
+        .context("can't run /usr/bin/vnstat")?;
+    if !out.status.success() {
+        bail!(
+            "vnstat {} failed ({}): {}",
+            args.join(" "),
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let s = str::from_utf8(&out.stdout)?;
+    serde_json::from_str(s)
+        .with_context(|| format!("invalid vnstat json `{}`", s.chars().take(200).collect::<String>()))
 }
 
 pub fn get_traffic(args: &Args) -> Result<(u64, u64, u64, u64)> {
     if args.vnstat_mr == 1 {
-        // !
-        let a = Command::new("/usr/bin/vnstat")
-            .args(["--json", "m"])
-            .output()
-            .expect("failed to execute vnstat")
-            .stdout;
-        let b = str::from_utf8(&a)?;
-        let j: VnstatJson = serde_json::from_str(b).unwrap_or_else(|e| {
-            error!("{e:?}");
-            panic!("invalid vnstat json `{b}")
-        });
-        Ok(calc_traffic(&j, false, args))
+        calc_traffic(&run_vnstat(&["--json", "m"])?, false, args)
     } else if args.vnstat_mr > 1 && args.vnstat_mr <= 28 {
         // month rotate
-        let a = Command::new("/usr/bin/vnstat")
-            .args(["--json", "d", "32"])
-            .output()
-            .expect("failed to execute vnstat")
-            .stdout;
-        let b = str::from_utf8(&a)?;
-        let j: VnstatJson = serde_json::from_str(b).unwrap_or_else(|e| {
-            error!("{e:?}");
-            panic!("invalid vnstat json `{b}")
-        });
-        Ok(calc_traffic(&j, true, args))
+        calc_traffic(&run_vnstat(&["--json", "d", "32"])?, true, args)
     } else {
-        panic!("invalid vnstat month rotate => `{}", args.vnstat_mr);
+        bail!("invalid --vnstat-mr `{}`, must be 1..=28", args.vnstat_mr);
     }
 }
 

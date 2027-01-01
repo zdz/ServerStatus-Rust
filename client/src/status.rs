@@ -16,7 +16,7 @@ use std::io::BufRead;
 use std::io::BufReader;
 use std::io::ErrorKind::ConnectionRefused;
 use std::net::TcpStream;
-use std::net::{Shutdown, ToSocketAddrs};
+use std::net::{Shutdown, SocketAddr, ToSocketAddrs};
 use std::process::Command;
 use std::str;
 use std::sync::Arc;
@@ -244,8 +244,12 @@ pub fn start_net_speed_collect_t(args: &Args) {
             if let Ok(mut t) = G_NET_SPEED.lock() {
                 t.diff = now - t.clock;
                 t.clock = now;
-                t.netrx = ((avgrx - t.avgrx) as f64 / t.diff) as u64;
-                t.nettx = ((avgtx - t.avgtx) as f64 / t.diff) as u64;
+                // A counter that went back (interface gone, counter reset)
+                // reads as 0 for one sample instead of wrapping around.
+                if t.diff > 0.0 {
+                    t.netrx = (avgrx.saturating_sub(t.avgrx) as f64 / t.diff) as u64;
+                    t.nettx = (avgtx.saturating_sub(t.avgtx) as f64 / t.diff) as u64;
+                }
                 t.avgrx = avgrx;
                 t.avgtx = avgtx;
 
@@ -331,19 +335,28 @@ pub struct PingData {
 }
 
 fn start_ping_collect_t(data: &Arc<Mutex<PingData>>) {
+    let probe_uri = data.lock().unwrap().probe_uri.clone();
+    let ping_data = data.clone();
+    thread::spawn(move || {
+        // A probe address that doesn't resolve only stops this probe; the
+        // client keeps reporting and the probe retries every minute.
+        let addr = loop {
+            match probe_uri.to_socket_addrs().map(|mut a| a.next()) {
+                Ok(Some(addr)) => break addr,
+                Ok(None) => error!("probe `{probe_uri}`: no address found, retry in 60s"),
+                Err(e) => error!("probe `{probe_uri}`: {e}, retry in 60s"),
+            }
+            thread::sleep(Duration::from_secs(60));
+        };
+        info!("{probe_uri} => {addr:?}");
+        ping_loop(&ping_data, addr);
+    });
+}
+
+fn ping_loop(ping_data: &Arc<Mutex<PingData>>, addr: SocketAddr) {
     let mut package_list: LinkedList<i32> = LinkedList::new();
     let mut package_lost: u32 = 0;
-    let pt = &*data.lock().unwrap();
-    let addr = pt
-        .probe_uri
-        .to_socket_addrs()
-        .unwrap()
-        .next()
-        .expect("can't get addr info");
-    info!("{} => {:?}", pt.probe_uri, addr);
-
-    let ping_data = data.clone();
-    thread::spawn(move || loop {
+    loop {
         if package_list.len() > 100 && package_list.pop_front().unwrap() == 0 {
             package_lost -= 1;
         }
@@ -374,7 +387,7 @@ fn start_ping_collect_t(data: &Arc<Mutex<PingData>>) {
         }
 
         thread::sleep(Duration::from_millis(SAMPLE_PERIOD));
-    });
+    }
 }
 
 pub static G_PING_10010: OnceCell<Arc<Mutex<PingData>>> = OnceCell::new();
@@ -437,11 +450,16 @@ pub fn sample(args: &Args, stat: &mut StatRequest) {
     stat.thread = d;
 
     if args.vnstat {
-        let (network_in, network_out, m_network_in, m_network_out) = vnstat::get_traffic(args).unwrap();
-        stat.network_in = network_in;
-        stat.network_out = network_out;
-        stat.last_network_in = network_in - m_network_in;
-        stat.last_network_out = network_out - m_network_out;
+        // A vnstat failure leaves the traffic at 0 and keeps the rest of the report.
+        match vnstat::get_traffic(args) {
+            Ok((network_in, network_out, m_network_in, m_network_out)) => {
+                stat.network_in = network_in;
+                stat.network_out = network_out;
+                stat.last_network_in = network_in.saturating_sub(m_network_in);
+                stat.last_network_out = network_out.saturating_sub(m_network_out);
+            }
+            Err(err) => error!("vnstat => {err:#}"),
+        }
     } else {
         let (network_in, network_out) = get_sys_traffic(args);
         stat.network_in = network_in;

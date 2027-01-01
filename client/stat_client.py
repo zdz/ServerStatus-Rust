@@ -392,9 +392,13 @@ def http_report(options, stat_base):
         try:
             stat_data = sample(options, stat_base)
             print(json.dumps(stat_data))
+            # (connect, read) timeouts: a stuck request must not stall reporting
             r = sess.post(options.addr, auth=auth,
-                          json=stat_data, headers=http_headers)
-            print(r)
+                          json=stat_data, headers=http_headers, timeout=(5, 10))
+            if r.ok:
+                print(r)
+            else:
+                print("report rejected: HTTP {} {}".format(r.status_code, r.text[:200]))
         except KeyboardInterrupt:
             raise
         except Exception as ex:
@@ -529,7 +533,7 @@ def main():
                       help="China Telecom probe addr [default: %default]")
     parser.add_option("--cu", dest="cu", default=CU,
                       help="China Unicom probe addr [default: %default]")
-    parser.add_option("-w", "--weight", dest="weight",
+    parser.add_option("-w", "--weight", dest="weight", type="int",
                       default=0, help="weight for rank [default: %default]")
     parser.add_option("--disable-notify", default=False,
                       action="store_true", help="disable notify [default: %default]")
@@ -542,7 +546,7 @@ def main():
     parser.add_option("-e", "--exclude-iface", dest="exclude_iface",
                       default="lo,docker,vnet,veth,vmbr,kube,br-",
                       help="exclude iface [default: %default]")
-    parser.add_option("--interval", dest="interval",
+    parser.add_option("--interval", dest="interval", type="int",
                       default=1, help="report interval [default: %default]")
 
     (options, args) = parser.parse_args()
@@ -551,7 +555,9 @@ def main():
         filter(lambda s: len(s), map(str.strip, ifaces.split(","))))
     options.iface = parse_iface_list(options.iface)
     options.exclude_iface = parse_iface_list(options.exclude_iface)
-    print(json.dumps(options.__dict__, indent=2))
+    print(json.dumps(dict(options.__dict__, password="***"), indent=2))
+    if options.weight < 0 or options.interval < 1:
+        parser.error("--weight must be >= 0 and --interval >= 1")
 
     if options.vnstat:
         if sys.platform.startswith("win"):

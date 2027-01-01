@@ -173,7 +173,8 @@ PostData = {
     "vnstat": False,
     "notify": False,
     "online4": True,
-    "oneline6": '',
+    # ESXi gives no IPv6 connectivity info
+    "online6": False,
     "uptime": 0,
     "load_1": 0,
     "load_5": 0,
@@ -298,8 +299,8 @@ def report(username: str, password: str, addr: str, data):
         ssr_auth = "single"
         http_headers = {"ssr-auth": ssr_auth}
         auth = HTTPBasicAuth(username, password)
-        r = sess.post(addr, auth=auth, json=data, headers=http_headers)
-        print(r)
+        r = sess.post(addr, auth=auth, json=data, headers=http_headers, timeout=(5, 10))
+        print(r if r.ok else "report rejected: HTTP {} {}".format(r.status_code, r.text[:200]))
     except Exception as e:
         print(e)
         traceback.print_exc()
@@ -373,7 +374,11 @@ if __name__ == "__main__":
                       default="443",
                       help="esxi port [default: %default]")
     (options, args) = parser.parse_args()
-    print(json.dumps(options.__dict__, indent=2))
+    shown = dict(options.__dict__)
+    for k in shown:
+        if "pass" in k:
+            shown[k] = "***"
+    print(json.dumps(shown, indent=2))
     schedule.every(5).seconds.do(run, options)
     print("running... report every 5 seconds")
     while True:

@@ -37,6 +37,11 @@ jobs:
         run: cargo build
       - name: Run tests
         run: cargo test --verbose
+      # The Linux release builds use the native sampler.
+      - name: Clippy and tests (client, native)
+        run: |
+          cargo clippy -p stat_client --no-default-features --features native -- -D warnings
+          cargo test -p stat_client --no-default-features --features native
 
   ui:
     name: UI build
