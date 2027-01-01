@@ -5,3 +5,10 @@ target/
 ui/
 **/node_modules/
 **/.DS_Store
+# Runtime data and secrets of a local install must not end up in the image.
+stats.json
+passkeys.json
+*.pem
+*.key
+.server_status_sys_id
+*.env
