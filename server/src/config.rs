@@ -1,5 +1,5 @@
 #![deny(warnings)]
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -199,8 +199,8 @@ impl Config {
     // }
 }
 
-pub fn from_str(content: &str) -> Option<Config> {
-    let mut o = toml::from_str::<Config>(content).unwrap();
+pub fn from_str(content: &str) -> Result<Config> {
+    let mut o = toml::from_str::<Config>(content)?;
     o.hosts_map = HashMap::new();
 
     for (idx, host) in o.hosts.iter_mut().enumerate() {
@@ -231,41 +231,39 @@ pub fn from_str(content: &str) -> Option<Config> {
         o.group_gc = 30;
     }
 
-    if o.admin_user.is_none() || o.admin_user.as_ref()?.is_empty() {
+    if o.admin_user.as_deref().unwrap_or_default().is_empty() {
         o.admin_user = Some("admin".to_string());
     }
-    if o.admin_pass.is_none() || o.admin_pass.as_ref()?.is_empty() {
+    if o.admin_pass.as_deref().unwrap_or_default().is_empty() {
         o.admin_pass = Some(Uuid::new_v4().to_string());
     }
-    if o.jwt_secret.is_none() || o.jwt_secret.as_ref()?.is_empty() {
+    if o.jwt_secret.as_deref().unwrap_or_default().is_empty() {
         o.jwt_secret = Some(Uuid::new_v4().to_string());
     }
 
-    eprintln!("✨ admin_user: {}", o.admin_user.as_ref()?);
-    eprintln!("✨ admin_pass: {}", o.admin_pass.as_ref()?);
+    eprintln!("✨ admin_user: {}", o.admin_user.as_deref().unwrap_or_default());
+    eprintln!("✨ admin_pass: {}", o.admin_pass.as_deref().unwrap_or_default());
 
-    Some(o)
+    Ok(o)
 }
 
-pub fn from_env() -> Option<Config> {
-    from_str(
-        env::var("SRV_CONF")
-            .expect("can't load config from env `SRV_CONF")
-            .as_str(),
-    )
+pub fn from_env() -> Result<Config> {
+    let content = env::var("SRV_CONF").context("can't read config from env `SRV_CONF`")?;
+    from_str(&content).context("can't parse config from env `SRV_CONF`")
 }
 
-pub fn from_file(cfg: &str) -> Option<Config> {
-    fs::read_to_string(cfg)
-        .map(|contents| from_str(contents.as_str()))
-        .ok()?
+// A missing file and a syntax error used to both end in "can't parse
+// config" (or a panic for `-t`); say which one it is (#343).
+fn read_file(cfg: &str) -> Result<String> {
+    fs::read_to_string(cfg).with_context(|| format!("can't read config file `{cfg}`"))
+}
+
+pub fn from_file(cfg: &str) -> Result<Config> {
+    from_str(&read_file(cfg)?).with_context(|| format!("can't parse config file `{cfg}`"))
 }
 
 pub fn test_from_file(cfg: &str) -> Result<Config> {
-    fs::read_to_string(cfg)
-        .map(|contents| toml::from_str::<Config>(&contents))
-        .unwrap()
-        .map_err(anyhow::Error::new)
+    toml::from_str::<Config>(&read_file(cfg)?).with_context(|| format!("can't parse config file `{cfg}`"))
 }
 
 #[cfg(test)]

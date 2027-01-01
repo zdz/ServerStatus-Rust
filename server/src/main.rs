@@ -113,14 +113,17 @@ async fn main() -> Result<(), anyhow::Error> {
 
     // config test
     if args.config_test {
-        config::test_from_file(&args.config).unwrap();
+        if let Err(e) = config::test_from_file(&args.config) {
+            eprintln!("❌ {e:#}");
+            process::exit(1);
+        }
         eprintln!("✨ the conf file {} syntax is ok", args.config);
         eprintln!("✨ the conf file {} test is successful", args.config);
         process::exit(0);
     }
 
     // config load
-    if let Some(cfg) = if args.cloud {
+    match if args.cloud {
         // export SRV_CONF=$(cat config.toml)
         // echo "$SRV_CONF"
         eprintln!("✨ run in cloud mode, load config from env");
@@ -129,11 +132,14 @@ async fn main() -> Result<(), anyhow::Error> {
         eprintln!("✨ run in normal mode, load conf from local file `{}", args.config);
         config::from_file(&args.config)
     } {
-        debug!("{}", serde_json::to_string_pretty(&cfg).unwrap());
-        G_CONFIG.set(cfg).unwrap();
-    } else {
-        error!("can't parse config");
-        process::exit(1);
+        Ok(cfg) => {
+            debug!("{}", serde_json::to_string_pretty(&cfg).unwrap());
+            G_CONFIG.set(cfg).unwrap();
+        }
+        Err(e) => {
+            error!("{e:#}");
+            process::exit(1);
+        }
     }
 
     // init tpl
