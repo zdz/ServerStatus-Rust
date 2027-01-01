@@ -159,7 +159,7 @@ ServerStatus-nezha 主题由 [@snowie2000](https://github.com/snowie2000) 修改
 # for CentOS/Debian/Ubuntu x86_64，仅用于全新安装（会覆盖已有的 config.toml）
 mkdir -p /opt/ServerStatus && cd /opt/ServerStatus
 # apt install -y unzip / yum install -y unzip
-wget --no-check-certificate -qO one-touch.sh 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/one-touch.sh'
+wget -qO one-touch.sh 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/one-touch.sh'
 bash -ex one-touch.sh
 # 部署完毕，打开 http://127.0.0.1:8080/ 或 http://<你的IP>:8080/
 # 服务以 ssr 用户运行，脚本会自动创建该用户并把 /opt/ServerStatus 交给它
@@ -186,8 +186,8 @@ curl -sSLf "https://<你的域名>/i?gid=g1&pass=pp&alias=$(hostname)" | bash
 
 ```bash
 # 🐳 docker 方式
-wget --no-check-certificate -qO docker-compose.yml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/docker-compose.yml'
-wget --no-check-certificate -qO config.toml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/config.toml'
+wget -qO docker-compose.yml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/docker-compose.yml'
+wget -qO config.toml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/config.toml'
 touch stats.json
 docker compose up -d
 ```
@@ -210,7 +210,7 @@ docker compose up -d
 
 ```bash
 # 下载脚本
-wget --no-check-certificate -qO status.sh 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/status.sh'
+wget -qO status.sh 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/status.sh'
 
 # 安装 服务端
 bash status.sh -i -s
@@ -457,7 +457,7 @@ apk add wget python3 py3-pip gcc python3-dev musl-dev linux-headers
 apk add procps iproute2 coreutils
 python3 -m pip install psutil requests py-cpuinfo
 
-wget --no-check-certificate -qO stat_client.py 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/client/stat_client.py'
+wget -qO stat_client.py 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/client/stat_client.py'
 
 ## Windows
 # 安装 python 3.10 版本，并设置环境变量

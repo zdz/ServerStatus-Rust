@@ -15,6 +15,8 @@ WorkingDirectory=/opt/ServerStatus
 ExecStart=/opt/ServerStatus/stat_client -a "http://127.0.0.1:8080/report" -u h1 -p p1
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
+# Group members (-g) keep their host id in .server_status_sys_id here.
+ReadWritePaths=/opt/ServerStatus
 
 # Sandbox. The client only reads /proc, /sys and mount stats (df), runs
 # vnstat when enabled and talks to the server. Do not add

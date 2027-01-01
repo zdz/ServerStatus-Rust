@@ -18,8 +18,12 @@ working_dir=/opt/ServerStatus
 client_dir="$working_dir/client"
 server_dir="$working_dir/server"
 
-tmp_server_file=/tmp/stat_server
-tmp_client_file=/tmp/stat_client
+# get_status 每次下载到新的私有临时目录，并设置这两个路径
+tmp_server_file=
+tmp_client_file=
+tmp_server_toml=
+stage_dir=
+trap '[ -n "${stage_dir}" ] && rm -rf "${stage_dir}"' EXIT
 
 client_file="$client_dir/stat_client"
 server_file="$server_dir/stat_server"
@@ -277,6 +281,8 @@ WorkingDirectory=${working_dir}
 ExecStart=$client_file -a "${PROTOCOL}://${MASTER}" -u ${USER} -p ${PASSWD}
 ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
+# 组模式的主机 ID 保存在工作目录
+ReadWritePaths=${working_dir}
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict
@@ -383,59 +389,66 @@ function restart_client() {
 }
 
 
-# 获取二进制文件，现在可以选择下载server或者client，并添加文件下载校验
+# 下载并解压到一次性的私有临时目录。任何一步失败都退出，已安装的文件不受影响；
+# 不再清理当前目录，也不复用上次留下的文件
 function get_status() {
     if [ "${CN}" = true ]; then
         MIRROR="https://gh-proxy.com/"
     fi
     install_tool
-    rm -f *-unknown-*.zip stat_*
-    cd /tmp || exit
 
-    # 判断为空或者 "-a" "--all"，为空可以兼容前面的函数功能
-    if [ -z "$1" ] || [ "$1" = "-a" ] || [ "$1" = "--all" ]; then
-        wget --no-check-certificate -q "${MIRROR}https://github.com/zdz/Serverstatus-Rust/releases/latest/download/server-${arch}-unknown-linux-musl.zip"
-        wget --no-check-certificate -q "${MIRROR}https://github.com/zdz/Serverstatus-Rust/releases/latest/download/client-${arch}-unknown-linux-musl.zip"
-        unzip -o server-${arch}-unknown-linux-musl.zip
-        unzip -o client-${arch}-unknown-linux-musl.zip
-    elif [ "$1" = "-s" ] || [ "$1" = "--server" ]; then
-        wget --no-check-certificate -q "${MIRROR}https://github.com/zdz/Serverstatus-Rust/releases/latest/download/server-${arch}-unknown-linux-musl.zip"
-        unzip -o server-${arch}-unknown-linux-musl.zip
-    elif [ "$1" = "-c" ] || [ "$1" = "--client" ]; then
-        wget --no-check-certificate -q "${MIRROR}https://github.com/zdz/Serverstatus-Rust/releases/latest/download/client-${arch}-unknown-linux-musl.zip"
-        unzip -o client-${arch}-unknown-linux-musl.zip
-    else
-        echo "无效的参数"
-        exit 1
-    fi
+    local parts
+    case "$1" in
+        ""|-a|--all) parts="server client" ;;
+        -s|--server) parts="server" ;;
+        -c|--client) parts="client" ;;
+        *) echo "无效的参数"; exit 1 ;;
+    esac
 
-    # 验证文件是否成功解压
-    if [ $? -eq 0 ]; then
-        echo "文件下载和解压成功！"
-    else
-        echo "文件下载或解压失败！"
-        exit 1
-    fi
+    [ -n "${stage_dir}" ] && rm -rf "${stage_dir}"
+    stage_dir=$(mktemp -d /tmp/ssr-install.XXXXXX) || { echo -e "${Error} 无法创建临时目录"; exit 1; }
+    local p zip
+    for p in $parts; do
+        zip="${p}-${arch}-unknown-linux-musl.zip"
+        if ! wget -q -O "${stage_dir}/${zip}" "${MIRROR}https://github.com/zdz/Serverstatus-Rust/releases/latest/download/${zip}" \
+            || ! unzip -o -q "${stage_dir}/${zip}" -d "${stage_dir}" \
+            || [ ! -s "${stage_dir}/stat_${p}" ]; then
+            echo -e "${Error} ${zip} 下载或解压失败"
+            exit 1
+        fi
+    done
+    tmp_server_file="${stage_dir}/stat_server"
+    tmp_client_file="${stage_dir}/stat_client"
+    tmp_server_toml="${stage_dir}/config.toml"
+    echo "文件下载和解压成功！"
 }
 
 
 # 安装服务
 function install_server() {
     echo -e "${Info} 下载 ${arch} 二进制文件"
-    [ -f "/tmp/stat_server" ] || get_status -s
-    mkdir -p ${server_dir}
-    mv $tmp_server_file $server_file
-    mv /tmp/config.toml $server_toml
-    chmod +x $server_file
+    get_status -s
+    mkdir -p "${server_dir}" || exit 1
+    install -m 0755 "$tmp_server_file" "$server_file" || exit 1
+    # 已有配置不覆盖
+    if [ -f "$server_toml" ]; then
+        echo -e "${Tip} 保留已有配置 $server_toml"
+    else
+        install -m 0600 "$tmp_server_toml" "$server_toml" || exit 1
+    fi
     enable_server
 }
+# 可选参数：连接串 "protocol://username:password@master:port"，不给则交互输入
 function install_client() {
     echo -e "${Info} 下载 ${arch} 二进制文件"
-    [ -f "/tmp/stat_client" ] || get_status -c
-    mkdir -p ${client_dir}
-    mv $tmp_client_file $client_file
-    chmod +x $client_file
-    input_upm
+    get_status -c
+    mkdir -p "${client_dir}" || exit 1
+    install -m 0755 "$tmp_client_file" "$client_file" || exit 1
+    if [ -n "$1" ]; then
+        UPM="$1"
+    else
+        input_upm
+    fi
     get_conf
     enable_client
 }
@@ -461,27 +474,43 @@ function reset_conf() {
 function upgrade_operation(){
     local component=$1 # 组件名
     local component_file=$2
-    local temp_com_file=$3
+    # $3 不再使用：新文件由 get_status 下载到临时目录
     local component_conf=$4
     local get_status_arg=$5 
     local systemctl_service=$6 # systemctl 服务名
     local latest_version=$7 # 获取最新版本
-
+    local temp_com_file
     current_version=$(get_current_version "$get_status_arg") # 获取当前版本
     echo -e "${Info} 当前 $component 版本为 $current_version"
     if [ "$current_version" != "$latest_version" ]; then
         echo -e "${Info} $component 1.与仓库版本号不一致 2.或者配置文件没有版本号\n现获取 $component 二进制文件，并更新配置文件的版本号"
         echo -e "${Info} 开始升级 $component"
         get_status "$get_status_arg"
+        if [ "$get_status_arg" = "-s" ]; then
+            temp_com_file=$tmp_server_file
+        else
+            temp_com_file=$tmp_client_file
+        fi
 
+        # 先留一份旧版本，新版本起不来就换回去
+        cp -p "$component_file" "${component_file}.old" || exit 1
         systemctl stop "$systemctl_service"
-
-        mv "$temp_com_file" "$component_file"
-        chmod +x "$component_file"
-        write_version "$component_conf" "$latest_version"
-        systemctl daemon-reload
-
-        systemctl restart "$systemctl_service"
+        if install -m 0755 "$temp_com_file" "$component_file" \
+            && systemctl daemon-reload \
+            && systemctl restart "$systemctl_service" \
+            && sleep 3 \
+            && systemctl is-active --quiet "$systemctl_service"; then
+            rm -f "${component_file}.old"
+            write_version "$component_conf" "$latest_version"
+            echo -e "${Info} $component 升级到 $latest_version 完成"
+        else
+            echo -e "${Error} $component 新版本启动失败，恢复旧版本"
+            mv -f "${component_file}.old" "$component_file"
+            # the crash loop may have hit systemd's start limit
+            systemctl reset-failed "$systemctl_service"
+            systemctl restart "$systemctl_service"
+            exit 1
+        fi
     else
         echo -e "${Info} 当前 $component 版本已是最新版本 $latest_version"
     fi
@@ -512,17 +541,7 @@ function ssinstall() {
             install_server
         ;;
         --client|-c)
-            if [ ! "$#" = 0 ]; then
-                echo -e "${Info} 下载 ${arch} 二进制文件"
-                [ -f "/tmp/stat_client" ] || get_status '-c'
-                mv $tmp_client_file $client_file
-                chmod +x $client_file
-                UPM="$1"; shift
-                get_conf
-                enable_client
-            else
-                install_client
-            fi
+            install_client "$1"
         ;;
         *)
             sshelp
@@ -574,6 +593,16 @@ function ssupgrade() {
   esac
 }
 
+# 服务端的程序、配置、unit，以及工作目录里的流量基线和已注册的 Passkey
+function backup_server_files() {
+    mkdir -p "$bak_dir" && chmod 0700 "$bak_dir"
+    cp -p "$server_file" "$server_toml" "$server_conf" "$bak_dir" || exit 1
+    local f
+    for f in stats.json passkeys.json; do
+        [ -f "${working_dir}/${f}" ] && cp -p "${working_dir}/${f}" "$bak_dir"
+    done
+}
+
 # 备份服务
 function ssbakup() {
     INCMD="$1"; shift
@@ -584,9 +613,7 @@ function ssbakup() {
             
             mkdir -p $bak_dir
 
-            cp $server_file $bak_dir
-            cp $server_toml $bak_dir
-            cp $server_conf $bak_dir
+            backup_server_files
 
             systemctl start stat_server
             echo -e "${Info} 备份 Server 完成，文件路径：$bak_dir"
@@ -609,9 +636,7 @@ function ssbakup() {
             
             mkdir -p $bak_dir
 
-            cp $server_file $bak_dir
-            cp $server_toml $bak_dir
-            cp $server_conf $bak_dir
+            backup_server_files
 
             systemctl start stat_server
             echo -e "${Info} 备份 Server 完成，文件路径：$bak_dir"
@@ -647,8 +672,15 @@ function restore_server(){
     cp $bak_dir/stat_server $server_file # 实际上是 cp /usr/local/ServerStatus/bak/stat_server /opt/ServerStatus/server/stat_server
     cp $bak_dir/config.toml $server_toml
     cp $bak_dir/stat_server.service $server_conf # 实际上是 cp /usr/local/ServerStatus/bak/stat_server.service /etc/systemd/system/stat_server.service
+    local f
+    for f in stats.json passkeys.json; do
+        [ -f "${bak_dir}/${f}" ] && [ ! -f "${working_dir}/${f}" ] && cp -p "${bak_dir}/${f}" "${working_dir}/${f}"
+    done
 
     chmod +x $server_file
+    # 新机器上也要有 ssr 用户，并让它能读写工作目录
+    ensure_ssr_user
+    systemctl daemon-reload
     systemctl enable stat_server
     systemctl start stat_server
     check_server
@@ -677,6 +709,8 @@ function restore_client(){
     cp $bak_dir/stat_client.service $client_conf
 
     chmod +x $client_file
+    ensure_ssr_user
+    systemctl daemon-reload
     systemctl enable stat_client
     systemctl start stat_client
     check_client

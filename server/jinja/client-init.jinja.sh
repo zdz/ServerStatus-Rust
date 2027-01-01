@@ -106,30 +106,34 @@ function install_deps() {
 }
 
 function download_client() {
+    need_cmd mktemp
 
-    cd ${SSR_WORKSPACE}
-    # only the client's own files: stat_server may share this directory
-    rm -f client-*.zip stat_client
+    # Download and unpack into a temp dir; the installed client is only
+    # replaced once that worked. Other files in the workspace (stat_server
+    # may live there too) are left alone.
+    SSR_STAGE=$(mktemp -d)
+    trap 'rm -rf "${SSR_STAGE}"' EXIT
+    local stage="${SSR_STAGE}"
 
     say "start download the stat_client"
 
+    local url
     if [ "${SSR_CN}" = true ]; then
         say "using cn mirror: coding.net"
-        wget --no-check-certificate -qO "client-${arch}-unknown-linux-musl.zip" "https://d0ge-generic.pkg.coding.net/ServerStatus-Rust/releases/client-${arch}-unknown-linux-musl-v{{pkg_version}}.zip?version=v{{pkg_version}}"
+        url="https://d0ge-generic.pkg.coding.net/ServerStatus-Rust/releases/client-${arch}-unknown-linux-musl-v{{pkg_version}}.zip?version=v{{pkg_version}}"
     else
-        wget --no-check-certificate -qO "client-${arch}-unknown-linux-musl.zip" "https://github.com/zdz/ServerStatus-Rust/releases/download/v{{pkg_version}}/client-${arch}-unknown-linux-musl.zip"
+        url="https://github.com/zdz/ServerStatus-Rust/releases/download/v{{pkg_version}}/client-${arch}-unknown-linux-musl.zip"
     fi
-
+    if ! wget -qO "${stage}/client.zip" "${url}" || ! unzip -o -q "${stage}/client.zip" -d "${stage}" || [ ! -s "${stage}/stat_client" ]; then
+        err "download or unzip of stat_client failed, nothing was changed"
+        exit 1
+    fi
     say "download stat_client succ"
 
     say "try stop stat_client.service"
-    systemctl stop stat_client > /dev/null | true
+    systemctl stop stat_client > /dev/null 2>&1 || true
 
-    say "unzip client-${arch}-unknown-linux-musl.zip"
-    unzip -o client-${arch}-unknown-linux-musl.zip
-    rm -rf stat_client.service | true
-
-    chmod +x ${SSR_WORKSPACE}/stat_client
+    install -m 0755 "${stage}/stat_client" "${SSR_WORKSPACE}/stat_client"
 }
 
 function install_client_service() {
@@ -146,6 +150,8 @@ function install_client_service() {
 
     say "start install stat_client.service"
 
+    # the unit stays root-owned
+    umask 022
     cat > /etc/systemd/system/stat_client.service <<-EOF
 [Unit]
 Description=ServerStatus-Rust Client
@@ -157,9 +163,11 @@ User=ssr
 Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory={{workspace}}
-ExecStart={{workspace}}/stat_client {{client_opts}}
+ExecStart={{workspace}}/stat_client {{unit_opts}}
 ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
+# group members keep their host id in the workspace
+ReadWritePaths={{workspace}}
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict
