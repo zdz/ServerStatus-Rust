@@ -136,21 +136,51 @@ function install_client_service() {
     need_cmd systemctl
     need_cmd sleep
 
+    # stat_client runs as the unprivileged user ssr
+    if ! id -u ssr > /dev/null 2>&1; then
+        say "create user ssr"
+        useradd --system --user-group --no-create-home --shell "$(command -v nologin || echo /bin/false)" ssr
+    fi
+    chown -R ssr:ssr ${SSR_WORKSPACE}
+
     say "start install stat_client.service"
 
     cat > /etc/systemd/system/stat_client.service <<-EOF
 [Unit]
 Description=ServerStatus-Rust Client
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-User=root
-Group=root
+User=ssr
+Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory={{workspace}}
 ExecStart={{workspace}}/stat_client {{client_opts}}
-ExecReload=/bin/kill -HUP $MAINPID
+ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

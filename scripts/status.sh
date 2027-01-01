@@ -198,25 +198,59 @@ function write_version(){
     fi
 }
 
+# 服务以非特权用户 ssr 运行：不存在就创建，并把工作目录交给它
+function ensure_ssr_user() {
+    if ! id -u ssr >/dev/null 2>&1; then
+        useradd --system --user-group --no-create-home --shell "$(command -v nologin || echo /bin/false)" ssr
+    fi
+    chown -R ssr:ssr "${working_dir}"
+}
+
 # 写入 systemd 配置
 function write_server() {
-    local $latest_version
+    ensure_ssr_user
+    local latest_version
     latest_version=$(get_latest_version)
     echo -e "${Info} 写入systemd配置中"
     cat >${server_conf} <<-EOF
 #Version=${latest_version}
 [Unit]
 Description=ServerStatus-Rust Server
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-#User=nobody
-#Group=nobody
+User=ssr
+Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory=${working_dir}
 ExecStart=$server_file -c $server_toml
-ExecReload=/bin/kill -HUP $MAINPID
+ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
+ReadWritePaths=${working_dir}
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
@@ -224,23 +258,47 @@ EOF
 }
 
 function write_client() {
-    local $latest_version
+    ensure_ssr_user
+    local latest_version
     latest_version=$(get_latest_version)
     echo -e "${Info} 写入systemd配置中"
     cat >${client_conf} <<-EOF
 #Version=${latest_version}
 [Unit]
 Description=Serverstat-Rust Client
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-User=root
-Group=root
+User=ssr
+Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory=${working_dir}
 ExecStart=$client_file -a "${PROTOCOL}://${MASTER}" -u ${USER} -p ${PASSWD}
-ExecReload=/bin/kill -HUP $MAINPID
+ExecReload=/bin/kill -HUP \$MAINPID
 Restart=on-failure
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

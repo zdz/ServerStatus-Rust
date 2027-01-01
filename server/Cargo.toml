@@ -52,25 +52,3 @@ url = "2.5.8"
 uuid = {version = "1.20.0", default-features = false, features = ["serde", "v4"]}
 tonic-prost="0.14.3"
 webauthn-rs = {version = "0.6.3", default-features = false}
-
-[package.metadata.deb]
-maintainer = "zdz <doge.py@gmail.com>"
-copyright = "2021-present, zdz <doge.py@gmail.com>"
-license-file = ["../LICENSE", "4"]
-extended-description = """\
-A simple server monitoring tool"""
-section = "utility"
-priority = "optional"
-assets = [
-    ["../config.toml", "/opt/ServerStatus/", "644"],
-    ["target/release/stat_server", "/opt/ServerStatus/", "755"],
-    ["../systemd/stat_server.service", "/opt/ServerStatus/stat_server.service", "644"]
-]
-
-[package.metadata.generate-rpm]
-assets = [
-    { source = "config.toml", dest = "/opt/ServerStatus/config.toml", mode = "0644" },
-    { source = "target/release/stat_server", dest = "/opt/ServerStatus/stat_server", mode = "0755" },
-    { source = "LICENSE", dest = "/usr/share/doc/ServerStatus/LICENSE", doc = true, mode = "0644" },
-    { source = "../systemd/stat_server.service", dest = "/opt/ServerStatus/stat_server.service", config = true, mode = "0644" },
-]

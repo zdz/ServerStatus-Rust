@@ -12,7 +12,7 @@ env:
 
 # Release assets keep the v1.8.1 layout, which scripts/status.sh and
 # scripts/one-touch.sh download by name:
-#   server-<target>.zip, client-<target>.zip, stat-*.deb, stat_*.rpm, and the
+#   server-<target>.zip, client-<target>.zip, and the
 #   stat_server / stat_client wheels on PyPI.
 # Builds run on every trigger; uploads to the (draft) GitHub Release and to
 # PyPI only happen for tags.
@@ -121,7 +121,7 @@ jobs:
           generate_release_notes: true
           draft: true
 
-  linux: # (x86_64, aarch64) x (pypi, deb, rpm)
+  linux: # (x86_64, aarch64) x pypi
     runs-on: ubuntu-latest
     name: linux (${{ matrix.platform.target }})
     permissions:
@@ -164,7 +164,7 @@ jobs:
           sudo apt-get update -y -qq
           sudo apt-get install -y -qq zip cmake llvm
           pip install "ziglang==${ZIGLANG_VERSION}" "cargo-zigbuild==${CARGO_ZIGBUILD_VERSION}" \
-            "maturin==${MATURIN_VERSION}" cargo-generate-rpm cargo-deb
+            "maturin==${MATURIN_VERSION}"
 
       # wheels (also builds target/<target>/release/stat_server, stat_client)
       - name: Build python wheels - server
@@ -175,33 +175,11 @@ jobs:
         working-directory: client
         run: maturin build --release --strip --zig --target ${{ matrix.platform.target }} ${{ matrix.platform.client-flags }}
 
-      - name: Build Debian package
-        run: |
-          cargo deb -p stat_server --target=${{ matrix.platform.target }} --no-build --no-strip
-          cargo deb -p stat_client --target=${{ matrix.platform.target }} --no-build --no-strip
-
-      - name: Build RPM package
-        run: |
-          cargo generate-rpm -p server --target=${{ matrix.platform.target }}
-          cargo generate-rpm -p client --target=${{ matrix.platform.target }}
-
       - name: Upload wheels
         uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.platform.target }}
           path: target/wheels/stat*.whl
-          if-no-files-found: error
-      - name: Upload deb artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.platform.target }}-deb
-          path: target/${{ matrix.platform.target }}/debian/stat*.deb
-          if-no-files-found: error
-      - name: Upload RPM artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.platform.target }}-rpm
-          path: target/${{ matrix.platform.target }}/generate-rpm/stat*.rpm
           if-no-files-found: error
 
       - name: LLVM Strip (Linux)
@@ -262,8 +240,6 @@ jobs:
           files: |
             target/${{ matrix.platform.target }}/release/server-${{ matrix.platform.target }}.zip
             target/${{ matrix.platform.target }}/release/client-${{ matrix.platform.target }}.zip
-            target/${{ matrix.platform.target }}/debian/stat*.deb
-            target/${{ matrix.platform.target }}/generate-rpm/stat*.rpm
           generate_release_notes: true
           draft: true
 

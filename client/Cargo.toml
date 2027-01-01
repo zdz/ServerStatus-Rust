@@ -48,23 +48,3 @@ tonic-prost="0.14.3"
 default = ["sysinfo"]
 native = []
 sysinfo = []
-
-[package.metadata.deb]
-maintainer = "zdz <doge.py@gmail.com>"
-copyright = "2021-present, zdz <doge.py@gmail.com>"
-license-file = ["../LICENSE", "4"]
-extended-description = """\
-A simple server monitoring tool"""
-section = "utility"
-priority = "optional"
-assets = [
-    ["target/release/stat_client", "/opt/ServerStatus/", "755"],
-    ["../systemd/stat_client.service", "/opt/ServerStatus/stat_client.service", "644"]
-]
-
-[package.metadata.generate-rpm]
-assets = [
-    { source = "target/release/stat_client", dest = "/opt/ServerStatus/stat_client", mode = "0755" },
-    { source = "LICENSE", dest = "/usr/share/doc/ServerStatus/LICENSE", doc = true, mode = "0644" },
-    { source = "../systemd/stat_client.service", dest = "/opt/ServerStatus/stat_client.service", config = true, mode = "0644" },
-]

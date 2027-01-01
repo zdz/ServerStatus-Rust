@@ -1,16 +1,47 @@
 [Unit]
 Description=ServerStatus-Rust Client
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-User=root
-Group=root
+# Runs as the unprivileged user ssr. Create it and hand it the workspace:
+#   useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ssr
+#   chown -R ssr:ssr /opt/ServerStatus
+User=ssr
+Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory=/opt/ServerStatus
 # EnvironmentFile=/opt/ServerStatus/.env
 ExecStart=/opt/ServerStatus/stat_client -a "http://127.0.0.1:8080/report" -u h1 -p p1
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
+
+# Sandbox. The client only reads /proc, /sys and mount stats (df), runs
+# vnstat when enabled and talks to the server. Do not add
+# ProtectProc=invisible or ProcSubset=pid: it counts all processes/threads
+# and reads /proc/{meminfo,stat,net/*}.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

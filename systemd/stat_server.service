@@ -1,15 +1,47 @@
 [Unit]
 Description=ServerStatus-Rust Server
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-#User=nobody
-#Group=nobody
+# Runs as the unprivileged user ssr. Create it and hand it the workspace:
+#   useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ssr
+#   chown -R ssr:ssr /opt/ServerStatus
+User=ssr
+Group=ssr
 Environment="RUST_BACKTRACE=1"
 WorkingDirectory=/opt/ServerStatus
 ExecStart=/opt/ServerStatus/stat_server -c /opt/ServerStatus/config.toml
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
+
+# Sandbox. The server writes stats.json, passkeys.json and logs/ under the
+# workspace; add a ReadWritePaths= line for a log_dir or tls_dir outside it.
+# CAP_NET_BIND_SERVICE keeps ports below 1024 (e.g. http_addr :80) working.
+ReadWritePaths=/opt/ServerStatus
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

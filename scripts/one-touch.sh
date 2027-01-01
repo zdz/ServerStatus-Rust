@@ -15,15 +15,19 @@ wget --no-check-certificate -qO "client-${OS_ARCH}-unknown-linux-musl.zip"  "htt
 unzip -o "server-${OS_ARCH}-unknown-linux-musl.zip"
 unzip -o "client-${OS_ARCH}-unknown-linux-musl.zip"
 
+# 服务以非特权用户 ssr 运行
+id -u ssr >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell "$(command -v nologin || echo /bin/false)" ssr
+chown -R ssr:ssr ${WORKSPACE}
+
 # systemd service
 mv -v stat_server.service /etc/systemd/system/stat_server.service
 mv -v stat_client.service /etc/systemd/system/stat_client.service
 
 systemctl daemon-reload
 
-# 启动
-systemctl start stat_server
-systemctl start stat_client
+# 启动；已在运行（升级）时 restart 才会换成新的二进制和 unit
+systemctl restart stat_server
+systemctl restart stat_client
 
 # 状态查看
 systemctl status stat_server
