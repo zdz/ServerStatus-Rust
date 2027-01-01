@@ -83,22 +83,52 @@ pub fn get_memory() -> (u64, u64, u64, u64) {
     (mem_total, mem_used, swap_total, swap_free)
 }
 
-macro_rules! exec_shell_cmd_fetch_u32 {
-    ($shell_cmd:expr) => {{
-        let a = &Command::new("/bin/sh")
-            .args(&["-c", $shell_cmd])
-            .output()
-            .expect("failed to execute process")
-            .stdout;
-        str::from_utf8(a).unwrap().trim().parse::<u32>().unwrap()
-    }};
+// The sockets `ss -t` / `ss -u` list without `-a`: every state except
+// LISTEN (0A), TIME_WAIT (06), SYN_RECV (03) and CLOSE (07), as iproute2's
+// SS_CONN filter. The state is the 4th column of /proc/net/{tcp,udp}[6].
+fn is_conn(state: &str) -> bool {
+    !matches!(state, "0A" | "06" | "03" | "07")
+}
+
+fn count_sockets(content: &str) -> u32 {
+    content
+        .lines()
+        .skip(1)
+        .filter(|l| l.split_whitespace().nth(3).is_some_and(is_conn))
+        .count() as u32
+}
+
+fn proc_sockets(files: &[&str]) -> u32 {
+    files
+        .iter()
+        .filter_map(|f| fs::read_to_string(f).ok())
+        .map(|c| count_sockets(&c))
+        .sum()
+}
+
+fn is_pid(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// Processes are the numeric entries of /proc, threads the entries of each
+// /proc/<pid>/task. No `ss` / `ps` needed, so this also works on busybox
+// systems such as OpenWrt (#361).
+fn proc_tasks() -> (u32, u32) {
+    let (mut p, mut d) = (0, 0);
+    if let Ok(entries) = fs::read_dir("/proc") {
+        for e in entries.flatten().filter(|e| is_pid(&e.file_name())) {
+            p += 1;
+            d += fs::read_dir(e.path().join("task")).map_or(1, |t| t.count() as u32);
+        }
+    }
+    (p, d)
 }
 
 pub fn tupd() -> (u32, u32, u32, u32) {
-    let t = exec_shell_cmd_fetch_u32!("ss -t | wc -l") - 1;
-    let u = exec_shell_cmd_fetch_u32!("ss -u | wc -l") - 1;
-    let p = exec_shell_cmd_fetch_u32!("ps -ef | wc -l") - 2;
-    let d = exec_shell_cmd_fetch_u32!("ps -eLf | wc -l") - 2;
+    let t = proc_sockets(&["/proc/net/tcp", "/proc/net/tcp6"]);
+    let u = proc_sockets(&["/proc/net/udp", "/proc/net/udp6"]);
+    let (p, d) = proc_tasks();
 
     (t, u, p, d)
 }
@@ -440,5 +470,36 @@ pub fn sample(args: &Args, stat: &mut StatRequest) {
         let o = &*G_PING_10086.get().unwrap().lock().unwrap();
         stat.ping_10086 = o.lost_rate.into();
         stat.time_10086 = o.ping_time.into();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TCP: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1 1 0 100 0 0 10 0
+   1: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000     0        0 2 1 0 20 4 30 10 -1
+   2: 0100007F:C350 0100007F:1F90 06 00000000:00000000 03:00000F4E 00000000     0        0 0 3 0
+";
+    const UDP: &str = "   sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops
+  1: 00000000:0044 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 3 2 0 0
+  2: 0100007F:A1B2 0100007F:0035 01 00000000:00000000 00:00000000 00000000     0        0 4 2 0 0
+";
+
+    #[test]
+    fn counts_sockets_like_ss() {
+        // LISTEN and TIME_WAIT are not counted
+        assert_eq!(count_sockets(TCP), 1);
+        // the unconnected (CLOSE) socket is not counted
+        assert_eq!(count_sockets(UDP), 1);
+        assert_eq!(count_sockets(""), 0);
+    }
+
+    #[test]
+    fn pid_dirs() {
+        assert!(is_pid("123".as_ref()));
+        assert!(!is_pid("self".as_ref()));
+        assert!(!is_pid("".as_ref()));
     }
 }
