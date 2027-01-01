@@ -6,7 +6,7 @@ This file tells an AI agent how to deploy and operate the project. Everything be
 
 Facts to keep in mind:
 
-- The server listens on `http_addr` (default `0.0.0.0:8080`) and `grpc_addr` (default `0.0.0.0:9394`). The HTTP port serves the dashboard `/`, the admin UI `/#/admin`, client reports `POST /report`, the client installer `GET /i`, and the public data `GET /json/stats.json`.
+- The server listens on `http_addr` (default `0.0.0.0:8080`) and `grpc_addr` (default `0.0.0.0:9394`). The HTTP port serves the dashboard `/`, the admin UI `/admin`, client reports `POST /report`, the client installer `GET /i`, and the public data `GET /json/stats.json`.
 - The install directory is `/opt/ServerStatus`: `config.toml`, the binaries, and the files the server writes (`stats.json` keeps monthly traffic, `passkeys.json`, `logs/`).
 - The systemd units run both binaries as the unprivileged user `ssr` inside a sandbox. The install scripts create `ssr` and `chown -R ssr:ssr /opt/ServerStatus`. Do not switch the units back to root.
 - Every monitored host needs an entry in `config.toml`: either `hosts` (`name` + `password`, one per host) or `hosts_group` (`gid` + `password`, hosts register themselves).

@@ -70,7 +70,10 @@ fn create_app_router() -> Router {
         .route("/api/admin/passkeys/register/finish", post(passkey::register_finish))
         .route("/api/admin/passkeys/{id}", delete(passkey::delete))
         .route("/api/admin/{path}", get(http::admin_api)) // stats.json || config.json
-        // .route("/admin", get(assets::admin_index_handler))
+        // The UI uses history-mode routes: /admin is served by index.html too.
+        .route("/admin", get(assets::index_handler))
+        .route("/admin/", get(assets::index_handler))
+        .route("/admin/{*rest}", get(assets::index_handler))
         .route("/i", get(http::init_client))
         .route("/", get(assets::index_handler))
         .fallback(fallback)

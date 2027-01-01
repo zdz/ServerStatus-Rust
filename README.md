@@ -288,7 +288,7 @@ http_addr = "0.0.0.0:8080"
 # 默认30s无上报判定下线
 offline_threshold = 30
 
-# 管理员账号,不设置默认随机生成，用于登录管理后台 /#/admin
+# 管理员账号,不设置默认随机生成，用于登录管理后台 /admin
 jwt_secret = "" # 使用 openssl rand -base64 16 生成
 admin_user = ""
 admin_pass = ""
@@ -376,7 +376,7 @@ RUST_BACKTRACE=1 RUST_LOG=trace ./stat_server -c config.toml
 
 ### 3.3 管理后台与 Passkey
 
-- 地址 `http://<你的IP>:8080/#/admin`，使用 `admin_user` / `admin_pass` 登录，可查看节点技术参数和地图
+- 地址 `http://<你的IP>:8080/admin`，使用 `admin_user` / `admin_pass` 登录，可查看节点技术参数和地图
 - 配置 `passkey_origin = "https://<你的域名>"` 后可注册并使用 Passkey 登录，必须是 https + 域名，已注册的公钥保存在 `passkeys.json`
 - 公网访问建议在 8080 前面套 https（nginx、Caddy 或 Cloudflare Tunnel）
 

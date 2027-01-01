@@ -9,7 +9,7 @@ grpc_tls = 0
 # 证书最终路径 ${workspace}/${tls_dir}, 包含 server.pem, server.key 文件
 tls_dir = "tls"
 
-# 管理员账号,不设置默认随机生成，用于登录管理后台 /#/admin
+# 管理员账号,不设置默认随机生成，用于登录管理后台 /admin
 jwt_secret = "" # 修改这个, 使用 openssl rand -base64 16 生成 secret
 admin_user = ""
 admin_pass = ""

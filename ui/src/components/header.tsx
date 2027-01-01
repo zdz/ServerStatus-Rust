@@ -67,7 +67,7 @@ export function Header(props: { route?: AppRoute }) {
   return (
     <div class="mx-auto flex h-14 max-w-7xl items-center justify-between px-3 sm:h-16 sm:px-6">
       <a
-        href="#/"
+        href="/"
         class="flex items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-[#4ade80]"
       >
         <img
@@ -92,7 +92,7 @@ export function Header(props: { route?: AppRoute }) {
                 render={(triggerProps) => (
                   <a
                     {...triggerProps}
-                    href="#/admin"
+                    href="/admin"
                     aria-label="管理后台"
                     class="inline-flex h-9 w-9 items-center justify-center rounded-md text-[#57606a] transition-colors duration-150 hover:bg-[#e8ecf0] hover:text-[#1f2328] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:text-[#8b949e] dark:hover:bg-[#161b22] dark:hover:text-[#e6edf3] dark:focus-visible:outline-[#4ade80]"
                   >
@@ -112,7 +112,7 @@ export function Header(props: { route?: AppRoute }) {
           }
         >
           <a
-            href="#/"
+            href="/"
             class="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[#57606a] transition-colors duration-150 hover:bg-[#e8ecf0] hover:text-[#1f2328] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:text-[#8b949e] dark:hover:bg-[#161b22] dark:hover:text-[#e6edf3] dark:focus-visible:outline-[#4ade80]"
           >
             <ArrowLeftIcon class="h-4 w-4" />

@@ -2392,7 +2392,7 @@ function CountryFlag(props: CountryFlagProps) {
                 class="h-4 w-5 rounded-[2px] object-cover ring-1 ring-black/10 dark:ring-white/15"
                 width="20"
                 height="16"
-                src={`static/${entry().flag_4x3}`}
+                src={`/static/${entry().flag_4x3}`}
                 alt={entry().name}
                 decoding="async"
               />
@@ -2412,7 +2412,7 @@ function CountryFlag(props: CountryFlagProps) {
                       class="h-4 w-5 rounded-[2px] object-cover ring-1 ring-black/10 dark:ring-white/15"
                       width="20"
                       height="16"
-                      src={`static/${entry().flag_4x3}`}
+                      src={`/static/${entry().flag_4x3}`}
                       alt={entry().name}
                       decoding="async"
                     />

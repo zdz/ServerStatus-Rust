@@ -7,12 +7,12 @@ import Link from "./components/link";
 import type { ServerStatusProps } from "./components/payload";
 import { ServerTable } from "./components/ServerTable";
 import { colorScheme } from "./preferences";
-import { useHashRoute } from "./router";
+import { useRoute } from "./router";
 
 const POLL_INTERVAL_MS = 1000;
 
 export function App() {
-  const route = useHashRoute();
+  const route = useRoute();
   const [jsonData, setJsonData] = createSignal<ServerStatusProps>({
     servers: [],
     updated: 0,

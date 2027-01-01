@@ -2,36 +2,34 @@ import { createSignal, onSettled } from "solid-js";
 
 export type AppRoute = "public" | "admin";
 
-export function parseHashRoute(hash: string): AppRoute {
-  const normalized = hash.replace(/^#/, "").trim();
-  if (
-    normalized === "/admin" ||
-    normalized === "admin" ||
-    normalized.startsWith("/admin/") ||
-    normalized.startsWith("/admin?")
-  ) {
-    return "admin";
-  }
-  return "public";
+// History-mode routes: "/" is the public panel, "/admin" the admin UI.
+// The server answers /admin and /admin/* with index.html.
+export function parseRoute(pathname: string): AppRoute {
+  const p = pathname.trim().replace(/\/+$/, "");
+  return p === "/admin" || p.startsWith("/admin/") ? "admin" : "public";
 }
 
-export function navigateTo(route: AppRoute) {
-  const target = route === "admin" ? "#/admin" : "#/";
-  if (window.location.hash !== target) {
-    window.location.hash = target;
+// Old links and bookmarks used the hash router (/#/admin).
+export function legacyHashPath(hash: string): string | null {
+  const h = hash.replace(/^#/, "").trim();
+  if (h === "admin" || h === "/admin" || h.startsWith("/admin/") || h.startsWith("/admin?")) {
+    return h.startsWith("/") ? h : `/${h}`;
   }
+  return null;
 }
 
-export function useHashRoute() {
+export function useRoute() {
   const [route, setRoute] = createSignal<AppRoute>(
-    typeof window !== "undefined" ? parseHashRoute(window.location.hash) : "public"
+    typeof window !== "undefined" ? parseRoute(window.location.pathname) : "public"
   );
 
   onSettled(() => {
-    const sync = () => setRoute(parseHashRoute(window.location.hash));
+    const legacy = legacyHashPath(window.location.hash);
+    if (legacy) window.history.replaceState(null, "", legacy);
+    const sync = () => setRoute(parseRoute(window.location.pathname));
     sync();
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
   });
 
   return route;

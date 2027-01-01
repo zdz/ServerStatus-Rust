@@ -108,7 +108,8 @@ function install_deps() {
 function download_client() {
 
     cd ${SSR_WORKSPACE}
-    rm -rf client-*.zip stat_* | true
+    # only the client's own files: stat_server may share this directory
+    rm -f client-*.zip stat_client
 
     say "start download the stat_client"
 

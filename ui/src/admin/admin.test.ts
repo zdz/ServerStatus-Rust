@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseHashRoute } from "../router";
+import { legacyHashPath, parseRoute } from "../router";
 import { extractLocatedHosts } from "./mapUtils";
 import {
   AdminApiError,
@@ -43,15 +43,26 @@ function createMemoryStorage(): Storage {
   };
 }
 
-describe("parseHashRoute", () => {
-  it("routes #/admin variants to admin and everything else to public", () => {
-    expect(parseHashRoute("")).toBe("public");
-    expect(parseHashRoute("#/")).toBe("public");
-    expect(parseHashRoute("#/status")).toBe("public");
-    expect(parseHashRoute("#/admin")).toBe("admin");
-    expect(parseHashRoute("#/admin/")).toBe("admin");
-    expect(parseHashRoute("#/admin?tab=detail")).toBe("admin");
-    expect(parseHashRoute("#admin")).toBe("admin");
+describe("parseRoute", () => {
+  it("routes /admin paths to admin and everything else to public", () => {
+    expect(parseRoute("/")).toBe("public");
+    expect(parseRoute("")).toBe("public");
+    expect(parseRoute("/status")).toBe("public");
+    expect(parseRoute("/administrator")).toBe("public");
+    expect(parseRoute("/admin")).toBe("admin");
+    expect(parseRoute("/admin/")).toBe("admin");
+    expect(parseRoute("/admin/detail")).toBe("admin");
+  });
+});
+
+describe("legacyHashPath", () => {
+  it("maps old #/admin links to /admin and ignores other hashes", () => {
+    expect(legacyHashPath("#/admin")).toBe("/admin");
+    expect(legacyHashPath("#admin")).toBe("/admin");
+    expect(legacyHashPath("#/admin?tab=detail")).toBe("/admin?tab=detail");
+    expect(legacyHashPath("#/")).toBeNull();
+    expect(legacyHashPath("")).toBeNull();
+    expect(legacyHashPath("#section")).toBeNull();
   });
 });
 
