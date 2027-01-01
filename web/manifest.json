@@ -1,25 +1,37 @@
 {
   "short_name": "SSR",
-  "name": "Server Status Rust",
+  "name": "ServerStatus-Rust",
+  "description": "ServerStatus-Rust 轻量级云探针实时服务器状态监控面板",
+  "lang": "zh-CN",
   "icons": [
     {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
       "src": "favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
+      "sizes": "48x48 32x32 16x16",
       "type": "image/x-icon"
     },
     {
+      "src": "favicon.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    },
+    {
       "src": "logo192.svg",
-      "type": "image/svg",
+      "type": "image/svg+xml",
       "sizes": "192x192"
     },
     {
       "src": "logo512.svg",
-      "type": "image/svg",
+      "type": "image/svg+xml",
       "sizes": "512x512"
     }
   ],
-  "start_url": ".",
+  "start_url": "/",
   "display": "standalone",
-  "theme_color": "#000000",
-  "background_color": "#ffffff"
+  "theme_color": "#0d1117",
+  "background_color": "#0d1117"
 }

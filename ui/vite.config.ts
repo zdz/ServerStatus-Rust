@@ -57,8 +57,11 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts", "devMock.test.ts"],
   },
+  // The server embeds web/ (rust-embed), so the build goes straight there
+  // and is committed; CI checks that it is up to date.
   build: {
-    outDir: "dist",
+    outDir: "../web",
+    emptyOutDir: true,
     sourcemap: false,
   },
 });

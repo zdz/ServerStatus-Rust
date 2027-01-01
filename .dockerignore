@@ -1,0 +1,7 @@
+# Keep the build context small. Keep .git: build.rs reads the commit hash
+# for the version string. web/ holds the committed UI build that the server
+# embeds, so the UI sources are not needed to build the image.
+target/
+ui/
+**/node_modules/
+**/.DS_Store

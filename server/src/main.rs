@@ -3,8 +3,6 @@
 #[macro_use]
 extern crate log;
 extern crate pretty_env_logger;
-#[macro_use]
-extern crate prettytable;
 
 use clap::Parser;
 use once_cell::sync::OnceCell;
@@ -73,8 +71,6 @@ fn create_app_router() -> Router {
         .route("/api/admin/passkeys/{id}", delete(passkey::delete))
         .route("/api/admin/{path}", get(http::admin_api)) // stats.json || config.json
         // .route("/admin", get(assets::admin_index_handler))
-        .route("/detail", get(http::get_detail))
-        .route("/map", get(http::get_map))
         .route("/i", get(http::init_client))
         .route("/", get(assets::index_handler))
         .fallback(fallback)

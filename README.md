@@ -245,7 +245,7 @@ http_addr = "0.0.0.0:8080"
 # 默认30s无上报判定下线
 offline_threshold = 30
 
-# 管理员账号,不设置默认随机生成，用于查看 /detail, /map
+# 管理员账号,不设置默认随机生成，用于登录管理后台 /#/admin
 admin_user = ""
 admin_pass = ""
 

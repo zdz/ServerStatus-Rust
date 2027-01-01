@@ -37,3 +37,25 @@ jobs:
         run: cargo build
       - name: Run tests
         run: cargo test --verbose
+
+  ui:
+    name: UI build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      # The server embeds web/, so the committed build must match the source.
+      - name: Check web/ is up to date
+        run: |
+          git status --porcelain -- ../web
+          test -z "$(git status --porcelain -- ../web)" || { echo "::error::web/ is stale: run 'npm run build' in ui/ and commit web/"; exit 1; }

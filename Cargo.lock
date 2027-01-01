@@ -3450,7 +3450,6 @@ dependencies = [
  "minijinja",
  "once_cell",
  "pretty_env_logger",
- "prettytable-rs",
  "prost",
  "reqwest",
  "rhai",

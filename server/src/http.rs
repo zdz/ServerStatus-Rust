@@ -1,4 +1,3 @@
-use crate::assets::Asset;
 use axum::extract::{Path, Query};
 use axum::{
     body::Bytes,
@@ -6,14 +5,13 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use minijinja::{context, value::Serde};
-use prettytable::Table;
+use minijinja::context;
 use prost::Message;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use stat_common::{server_status::StatRequest, utils::bytes2human};
+use stat_common::server_status::StatRequest;
 
 use crate::auth;
 use crate::jinja;
@@ -54,21 +52,13 @@ pub async fn admin_api(_claims: jwt::Claims, Path(path): Path<String>) -> Json<V
     Json(json!({ "code": 0, "message": "ok" }))
 }
 
-// The ".html" suffix turns on minijinja's HTML auto-escaping for those
-// templates: they render data reported by monitored hosts.
 #[allow(clippy::unnecessary_wraps)]
 pub fn init_jinja_tpl() -> Result<(), anyhow::Error> {
-    let detail_data = Asset::get("/jinja/detail.jinja.html").expect("detail.jinja.html not found");
-    let detail_html: String = String::from_utf8(detail_data.data.into()).unwrap();
-    jinja::add_template(KIND, "detail.html", detail_html);
-
-    let map_data = Asset::get("/jinja/map.jinja.html").expect("map.jinja.html not found");
-    let map_html: String = String::from_utf8(map_data.data.into()).unwrap();
-    jinja::add_template(KIND, "map.html", map_html);
-
-    let client_init_sh = Asset::get("/jinja/client-init.jinja.sh").expect("client-init.jinja.sh not found");
-    let client_init_sh_s: String = String::from_utf8(client_init_sh.data.into()).unwrap();
-    jinja::add_template(KIND, "client-init.sh", client_init_sh_s);
+    jinja::add_template(
+        KIND,
+        "client-init.sh",
+        include_str!("../jinja/client-init.jinja.sh").to_string(),
+    );
     Ok(())
 }
 
@@ -288,153 +278,6 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
     )
 }
 
-fn render_jinja_ht_tpl(tag: &'static str) -> Response {
-    let o = G_STATS_MGR.get().unwrap().get_all_info().unwrap();
-
-    jinja::render_template(KIND, tag, context!(resp => Serde(&o)), false)
-        .map(|contents| {
-            //
-            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], contents).into_response()
-        })
-        .unwrap_or(
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                StatusCode::INTERNAL_SERVER_ERROR.to_string(),
-            )
-                .into_response(),
-        )
-}
-
-pub async fn get_map(
-    // _claims: jwt::Claims
-    _auth: auth::AdminAuth,
-) -> Response {
-    render_jinja_ht_tpl("map.html")
-}
-
-#[allow(clippy::too_many_lines)]
-pub async fn get_detail(
-    // _claims: jwt::Claims
-    _auth: auth::AdminAuth,
-) -> Response {
-    let resp = G_STATS_MGR.get().unwrap().get_stats();
-    let o = resp.lock().unwrap();
-
-    let mut table = Table::new();
-    table.set_titles(row![
-        "#",
-        "Id",
-        "节点名",
-        "位置",
-        "在线时间",
-        "IP",
-        "系统信息",
-        "IP信息",
-        "磁盘信息"
-    ]);
-    for (idx, host) in o.servers.iter().enumerate() {
-        let sys_info = host
-            .sys_info
-            .as_ref()
-            .map(|o| {
-                let mut s = String::new();
-                let _ = writeln!(s, "version:        {}", o.version);
-                let _ = writeln!(s, "host_name:      {}", o.host_name);
-                let _ = writeln!(s, "os_name:        {}", o.os_name);
-                let _ = writeln!(s, "os_arch:        {}", o.os_arch);
-                let _ = writeln!(s, "os_family:      {}", o.os_family);
-                let _ = writeln!(s, "os_release:     {}", o.os_release);
-                let _ = writeln!(s, "kernel_version: {}", o.kernel_version);
-                let _ = writeln!(s, "cpu_num:        {}", o.cpu_num);
-                let _ = writeln!(s, "cpu_brand:      {}", o.cpu_brand);
-                let _ = write!(s, "cpu_vender_id:  {}", o.cpu_vender_id);
-                s
-            })
-            .unwrap_or_default();
-
-        let mut di: String = String::new();
-        if !host.disks.is_empty() {
-            let mut t = Table::new();
-            t.set_titles(row!["name", "mp", "fs", "total", "used", "free"]);
-            for disk in &host.disks {
-                t.add_row(row![
-                    disk.name,
-                    disk.mount_point,
-                    disk.file_system,
-                    bytes2human(disk.total, 2, host.si),
-                    bytes2human(disk.used, 2, host.si),
-                    bytes2human(disk.free, 2, host.si),
-                ]);
-            }
-            di = t.to_string();
-        }
-
-        if let Some(ip_info) = &host.ip_info {
-            let addrs = [
-                ip_info.continent.as_str(),
-                ip_info.country.as_str(),
-                ip_info.region_name.as_str(),
-                ip_info.city.as_str(),
-            ]
-            .iter()
-            .map(|s| s.trim())
-            .filter(|&s| !s.is_empty())
-            .collect::<Vec<&str>>()
-            .join("/");
-
-            let isp = [
-                ip_info.isp.as_str(),
-                ip_info.org.as_str(),
-                ip_info.r#as.as_str(),
-                ip_info.asname.as_str(),
-            ]
-            .iter()
-            .map(|s| s.trim())
-            .filter(|&s| !s.is_empty())
-            .collect::<Vec<&str>>()
-            .join("\n");
-
-            table.add_row(row![
-                idx.to_string(),
-                host.name,
-                host.alias,
-                host.location,
-                host.uptime_str,
-                ip_info.query,
-                sys_info,
-                format!("{addrs}\n{isp}"),
-                di
-            ]);
-        } else {
-            table.add_row(row![
-                idx.to_string(),
-                host.name,
-                host.alias,
-                host.location,
-                host.uptime_str,
-                "xx.xx.xx.xx".to_string(),
-                sys_info,
-                String::new(),
-                di
-            ]);
-        }
-    }
-    // table.printstd();
-
-    jinja::render_template(KIND, "detail.html", context!(pretty_content => table.to_string()), true)
-        .map(|contents| {
-            //
-            ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], contents).into_response()
-        })
-        .unwrap_or(
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                StatusCode::INTERNAL_SERVER_ERROR.to_string(),
-            )
-                .into_response(),
-        )
-}
-
 // report
 pub async fn report(auth::HostAuth(reporter): auth::HostAuth, req_header: HeaderMap, body: Bytes) -> impl IntoResponse {
     let mut json_data: Option<serde_json::Value> = None;
@@ -492,42 +335,6 @@ pub async fn report(auth::HostAuth(reporter): auth::HostAuth, req_header: Header
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    // Payloads from GHSA-6p4g-whg8-cg7v, plus ones aimed at a JS string.
-    const XSS: &str = "</pre><script>alert(1)</script>";
-    const XSS_JS: &str = "`${alert(2)}`</script><script>alert(3)</script>";
-
-    fn render(tag: &str, ctx: minijinja::Value) -> String {
-        init_jinja_tpl().unwrap();
-        jinja::render_template(KIND, tag, ctx, false).unwrap()
-    }
-
-    #[test]
-    fn detail_escapes_host_data() {
-        let html = render("detail.html", context!(pretty_content => XSS));
-        assert!(!html.contains("<script>"), "{html}");
-        assert!(html.contains("&lt;script&gt;alert(1)&lt;"), "{html}");
-    }
-
-    #[test]
-    fn map_keeps_host_data_out_of_markup() {
-        let servers = json!({"servers": [{
-            "name": XSS, "alias": XSS_JS,
-            "ip_info": {"lat": 1.5, "lon": 2.5, "city": XSS_JS, "isp": XSS}
-        }]});
-        let html = render("map.html", context!(resp => minijinja::value::Serde(&servers)));
-        // The only script tags are the template's own.
-        assert_eq!(html.matches("<script").count(), 2, "{html}");
-        assert_eq!(html.matches("</script>").count(), 2, "{html}");
-        assert!(!html.contains("alert(3)</"), "{html}");
-        // No template literal to break out of.
-        assert!(!html.contains("bindPopup(\n            `"), "{html}");
-        assert!(
-            html.contains(r#""lat":1.5"#) || html.contains(r#""lat": 1.5"#),
-            "{html}"
-        );
-    }
 
     #[test]
     fn shell_safe_values() {
