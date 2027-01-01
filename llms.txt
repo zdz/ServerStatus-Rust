@@ -1,0 +1,127 @@
+# ServerStatus-Rust
+
+> Lightweight, self-hosted server monitoring ("cloud probe"). One `stat_server` receives metrics from a `stat_client` agent on every monitored host over HTTP or gRPC, serves a live dashboard and an admin UI, and sends alerts (Telegram, WeChat, email, webhook). Both are single static binaries.
+
+This file tells an AI agent how to deploy and operate the project. Everything below matches the code in this repository; when in doubt, read the linked source files.
+
+Facts to keep in mind:
+
+- The server listens on `http_addr` (default `0.0.0.0:8080`) and `grpc_addr` (default `0.0.0.0:9394`). The HTTP port serves the dashboard `/`, the admin UI `/#/admin`, client reports `POST /report`, the client installer `GET /i`, and the public data `GET /json/stats.json`.
+- The install directory is `/opt/ServerStatus`: `config.toml`, the binaries, and the files the server writes (`stats.json` keeps monthly traffic, `passkeys.json`, `logs/`).
+- The systemd units run both binaries as the unprivileged user `ssr` inside a sandbox. The install scripts create `ssr` and `chown -R ssr:ssr /opt/ServerStatus`. Do not switch the units back to root.
+- Every monitored host needs an entry in `config.toml`: either `hosts` (`name` + `password`, one per host) or `hosts_group` (`gid` + `password`, hosts register themselves).
+- Never run the client on the server machine just to test it unless that machine should be monitored; each client shows up as a host.
+
+## Source files
+
+- [README (Chinese)](https://github.com/zdz/ServerStatus-Rust/blob/master/README.md): overview, all options, FAQ
+- [config.toml](https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/config.toml): every server option, commented
+- [scripts/one-touch.sh](https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/one-touch.sh): fresh install of server + client with systemd
+- [scripts/status.sh](https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/status.sh): install / upgrade / uninstall / backup tool
+- [server/jinja/client-init.jinja.sh](https://github.com/zdz/ServerStatus-Rust/blob/master/server/jinja/client-init.jinja.sh): the client installer served at `/i`
+- [systemd/stat_server.service](https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/systemd/stat_server.service), [systemd/stat_client.service](https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/systemd/stat_client.service): reference units
+- [docker-compose.yml](https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/docker-compose.yml): server in Docker (`idoge/stat_server`)
+- [Releases](https://github.com/zdz/ServerStatus-Rust/releases): `server-<target>.zip`, `client-<target>.zip`; targets `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `armv7-unknown-linux-musleabihf`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`, `aarch64-linux-android`, `armv7-linux-androideabi`
+
+## Deploy the server
+
+Pick one. All need root on a Linux host with systemd (except Docker).
+
+1. One-touch (fresh install only, x86_64; edit `OS_ARCH` in the script for arm64):
+   ```bash
+   mkdir -p /opt/ServerStatus && cd /opt/ServerStatus
+   wget -qO one-touch.sh https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/one-touch.sh
+   bash -ex one-touch.sh
+   ```
+   It unzips the latest release into `/opt/ServerStatus` (overwriting `config.toml` with the sample), installs both units and starts them. The sample client unit reports as `h1`/`p1` to `127.0.0.1:8080`: edit `/etc/systemd/system/stat_client.service` or stop it (`systemctl disable --now stat_client`) if the server host should not be monitored.
+2. Docker: download `docker-compose.yml` and `config.toml` into one directory, `touch stats.json`, then `docker compose up -d`. The image reads `/config.toml` and exposes 8080 and 9394.
+3. Manual: unzip `server-<target>.zip` into `/opt/ServerStatus`, copy `systemd/stat_server.service` to `/etc/systemd/system/`, then:
+   ```bash
+   id -u ssr >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ssr
+   chown -R ssr:ssr /opt/ServerStatus
+   systemctl daemon-reload && systemctl enable --now stat_server
+   ```
+
+After deploying, edit `/opt/ServerStatus/config.toml` (see Configure), check it, and restart:
+
+```bash
+/opt/ServerStatus/stat_server -c /opt/ServerStatus/config.toml -t   # validates the config, exit 1 on error
+systemctl restart stat_server
+curl -s http://127.0.0.1:8080/json/stats.json | head -c 300       # server answers
+```
+
+Put a TLS reverse proxy (nginx, Caddy or a Cloudflare Tunnel) in front of port 8080 for anything public; clients can then report to `https://<domain>/report`.
+
+## Configure (`config.toml`)
+
+Minimum to change before exposing the server:
+
+- `hosts = [ {name = "web1", password = "<random>", alias = "Web 1", location = "us"} ]`: one entry per host. `location` is a country code (flag) or emoji; optional `type`, `labels = "os=debian;ndd=2027/01/01;spec=2C/4G/60G;"`, `notify = false`, `disabled = true`, `monthstart = 1`.
+- Or `hosts_group = [ {gid = "g1", password = "<random>", location = "us"} ]`: any client started with `-g g1 -p <password> --alias <name>` registers itself. `group_gc` (default 30 s) drops stale members.
+- `admin_user`, `admin_pass`: admin UI login. If empty, the server generates a random password and prints `admin_pass: ...` to its log at start (`journalctl -u stat_server | grep admin_pass`).
+- `jwt_secret`: set a fixed random value (`openssl rand -base64 16`), otherwise admin sessions end at every restart.
+- `passkey_origin = "https://stat.example.com"`: enables passkey login in the admin UI. Must be the exact https origin with a domain name, not an IP.
+- `server_url = "https://stat.example.com/report"`: only if the client installer at `/i` guesses the wrong public URL behind a proxy.
+- `workspace` (default `/opt/ServerStatus`): where `/i` installs clients.
+- Alerts: `[tgbot]`, `[wechat]`, `[email]`, `[[webhook.receiver]]` each with `enabled = true` plus credentials; templates use Jinja (`{{host.name}}`), webhooks use Rhai scripts. Test with `stat_server -c config.toml --notify-test`.
+- gRPC TLS: `grpc_tls = 1` (TLS) or `2` (mTLS), certs in `<workspace>/<tls_dir>`; `scripts/gen_certs.sh` makes test certs.
+
+Restart the server after every change: `systemctl restart stat_server`.
+
+## Deploy a client on each monitored host
+
+Preferred: the installer served by the server (run as root on the monitored host; needs systemd; it installs missing `wget`/`unzip`, and `vnstat` with `vnstat=1`, via apt/yum/apk):
+
+```bash
+curl -sSLf "https://stat.example.com/i?uid=web1&pass=<password>" | bash
+# group registration instead of a fixed host entry:
+curl -sSLf "https://stat.example.com/i?gid=g1&pass=<password>&alias=web1" | bash
+```
+
+Optional query parameters: `vnstat=1` (use vnstat for monthly traffic), `vnstat-mr=<1-28>` (month start day), `interval=<s>`, `weight=<n>`, `type=<str>`, `loc=<cc>`, `notify=0`, `ping=0`, `tupd=0`, `extra=0`, `iface=eth0`, `exclude-iface=...`, `cm=/ct=/cu=<host:port>` (latency probes), `ip-source=<ip-api.com|ip.sb|ipapi.co|myip.la|internetdata.io>`, `debug=1`. Values may only contain letters, digits, non-ASCII characters and `-_.:/@%+=,!#^~`; the server rejects anything else (HTTP 400). The script downloads the client release matching the server version into `workspace`, writes `/etc/systemd/system/stat_client.service` (user `ssr`) and starts it.
+
+Manual alternative: unzip `client-<target>.zip`, then
+
+```bash
+./stat_client -a "https://stat.example.com/report" -u web1 -p <password>   # HTTP
+./stat_client -a "grpc://stat.example.com:9394" -u web1 -p <password>      # gRPC
+./stat_client -a "https://stat.example.com/report" -g g1 -p <password> --alias web1
+./stat_client --sys-info    # print detected system info and exit
+./stat_client --ip-info     # print detected IP info and exit
+```
+
+Every flag also reads an environment variable (`SSR_ADDR`, `SSR_USER`, `SSR_PASS`, `SSR_GID`, `SSR_ALIAS`, `SSR_VNSTAT`, ...), so a unit can use `EnvironmentFile=` to keep the password out of the process list. Run `./stat_client -h` for the full list. Hosts without a working Rust build can use `client/stat_client.py` (`pip install psutil requests py-cpuinfo`).
+
+## Operate
+
+- Status and logs: `systemctl status stat_server stat_client`, `journalctl -u stat_server -f`, `journalctl -u stat_client -f`.
+- Check a host reports: `curl -s http://127.0.0.1:8080/json/stats.json | jq '.servers[] | {name, online4, online6, latest_ts}'`.
+- Upgrade the server: back up `/opt/ServerStatus/config.toml`, `stats.json`, `passkeys.json`; download the new `server-<target>.zip`, replace only `stat_server` (`unzip -o server-<target>.zip stat_server`), `chown ssr:ssr stat_server`, `systemctl restart stat_server`. Do not rerun one-touch.sh on a configured server: it overwrites `config.toml`.
+- Upgrade a client: rerun the `/i` one-liner (it fetches the server's version), or replace `stat_client` and restart. `bash status.sh -up -s|-c|-a` also upgrades binaries for installs made by status.sh.
+- Remove a client: `systemctl disable --now stat_client`, delete the unit and `/opt/ServerStatus/stat_client`, remove the host from `config.toml`, restart the server.
+- Back up: `config.toml`, `stats.json`, `passkeys.json`, `tls/`.
+
+## Security checklist
+
+- Replace every sample password (`h1`/`p1`, `pp`) with random ones; each host or group has its own.
+- Set `admin_pass` and `jwt_secret`; serve the admin UI only over HTTPS; set `passkey_origin` to use passkeys.
+- Expose only the reverse proxy; keep 8080/9394 firewalled when a proxy or tunnel is used.
+- Keep the services on the `ssr` user. Extra paths the server must write (a `log_dir` or `tls_dir` outside `/opt/ServerStatus`) need `chown ssr:ssr` and a `ReadWritePaths=` line in the unit.
+- Report vulnerabilities privately: https://github.com/zdz/ServerStatus-Rust/security/advisories/new
+
+## Troubleshooting
+
+- Server does not start: `stat_server -c config.toml -t` prints the config error. `status=217/USER` means the `ssr` user is missing: create it (see Deploy, manual).
+- `Permission denied` on a file under `/opt/ServerStatus`: an older root install left root-owned files; `chown -R ssr:ssr /opt/ServerStatus`.
+- Port below 1024 (e.g. `http_addr = "0.0.0.0:80"`): the reference server unit keeps `CAP_NET_BIND_SERVICE`; a custom unit needs it too.
+- Host stays offline: check the client log for `report error`, the `-a` URL (HTTP needs the `/report` path), and that `name`/`gid` and `password` match `config.toml`. With a group, `--alias` must not equal an existing `hosts` name.
+- Monthly traffic resets after reboot: enable vnstat on the client (`apt install vnstat`, client flag `-n` or `vnstat=1`).
+- `/i` installs a client that reports to the wrong URL: set `server_url` in `config.toml`, restart, rerun the one-liner.
+
+## Optional
+
+- [Third-party themes](https://github.com/zdz/ServerStatus-Rust#-主题): alternative dashboards reading `/json/stats.json`
+- [status.sh usage](https://github.com/zdz/ServerStatus-Rust#24-服务管理脚本): interactive install / upgrade / backup / restore
+- [Railway](https://github.com/zdz/ServerStatus-Rust/wiki/Railway) and [Heroku](https://github.com/zdz/ServerStatus-Rust/blob/master/heroku/README.md): server on PaaS; `stat_server --cloud` reads the whole config from the `SRV_CONF` environment variable
+- [PyPI](https://pypi.org/project/stat_server/): `pip install stat_server` / `pip install stat_client` install the same binaries
+- [Build from source](https://github.com/zdz/ServerStatus-Rust#7-faq): `cargo build --release`; the UI in `ui/` builds into `web/` with `npm run build`

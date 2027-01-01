@@ -31,25 +31,28 @@
 
 
 
+> [!TIP]
+> 🤖 **让 AI Agent 帮你部署运维**：本项目提供 [`llms.txt`](llms.txt)，包含部署、配置、添加主机、升级、排障的完整步骤。
+> 在 Claude Code、Codex、Cursor 等 agent 中直接说：
+>
+> `阅读 https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/llms.txt ，在这台服务器上部署 ServerStatus-Rust 服务端，并给出 web1、web2 两台机器的客户端安装命令`
+
 <h2>Table of Contents</h2>
 
 - [1. 介绍](#1-介绍)
-  - [🍀 主题](#-主题)
 - [2. 安装部署](#2-安装部署)
   - [2.1 快速体验](#21-快速体验)
-  - [2.2 快速部署](#22-快速部署)
-  - [2.3 服务管理脚本](#23-服务管理脚本)
-  - [2.4 Railway 部署](#24-railway-部署)
-  - [2.5 Heroku 部署](#25-heroku-部署)
+  - [2.2 添加客户端](#22-添加客户端)
+  - [2.3 其它部署方式](#23-其它部署方式)
+  - [2.4 服务管理脚本](#24-服务管理脚本)
 - [3. 服务端说明](#3-服务端说明)
   - [3.1 配置文件 `config.toml`](#31-配置文件-configtoml)
   - [3.2 服务端运行](#32-服务端运行)
+  - [3.3 管理后台与 Passkey](#33-管理后台与-passkey)
 - [4. 客户端说明](#4-客户端说明)
-  - [4.1 Rust 版 Client](#41-rust-版-client)
-  - [4.2 Python 版 Client](#42-python-版-client)
-- [5. 开启 `vnstat` 支持](#5-开启-vnstat-支持)
-- [6. FAQ](#6-faq)
-- [7. 相关项目](#7-相关项目)
+- [5. 运维与升级](#5-运维与升级)
+- [6. 开启 `vnstat` 支持](#6-开启-vnstat-支持)
+- [7. FAQ](#7-faq)
 - [8. 最后](#8-最后)
 
 ## 1. 介绍
@@ -57,13 +60,13 @@
 
 - 使用 `rust` 完全重写 `server`、`client`，单个执行文件部署
 - 多系统支持 `Linux`、`MacOS`、`Windows`、`Android`、`Raspberry Pi`
+- 内置管理后台：节点技术参数、地理分布地图，支持 `Passkey` 登录
 - 支持上下线和简单自定义规则告警 (`telegram`、`wechat`、`email`、`webhook`)
 - 支持 `http` 协议上报，方便部署到各免费容器服务和配合 `cf` 等优化上报链路
 - 支持 `cloudflare tunnels` 和 `mTLS` 部署
 - 支持主机分组动态注册，简化配置
 - 支持 `vnstat` 统计月流量，重启不丢流量数据
-- 支持 `railway` 快速部署
-- 支持 `systemd` 开机自启
+- `systemd` 开机自启，以非 root 用户 `ssr` 在沙箱中运行
 - 其它功能，如 🗺️  见 [wiki](https://github.com/zdz/ServerStatus-Rust/wiki)
 
 演示：[ssr.rs](https://ssr.rs) | [cn dns](https://ck.ssr.rs)
@@ -75,14 +78,15 @@
 反馈：[Discussions](https://github.com/zdz/ServerStatus-Rust/discussions)
 
 📚 完整文档迁移至 [doc.ssr.rs](https://doc.ssr.rs)
-
-📚 保姆级教程 [Google](https://www.google.com/search?q=%22serverstatus-rust%22)
 |
-[Bing](https://www.bing.com/search?q=%22serverstatus-rust%22)
+🤖 AI Agent 部署指南 [llms.txt](llms.txt)
 
 ### 🍀 主题
 
 如果你觉得你创造/修改的主题还不错，欢迎分享/PR，前端单独部署方法参考 [#37](https://github.com/zdz/ServerStatus-Rust/discussions/37)
+
+<details>
+  <summary>第三方主题列表</summary>
 
 <details>
   <summary>ServerStatus-theme 主题</summary>
@@ -146,24 +150,57 @@ ServerStatus-nezha 主题由 [@snowie2000](https://github.com/snowie2000) 修改
 <img width="1215" alt="image" src="https://user-images.githubusercontent.com/152173/165957689-d35714a9-f7f8-49f7-9573-97d4cf3c2f79.png">
 </details>
 
+</details>
+
 ## 2. 安装部署
 
 ### 2.1 快速体验
 ```bash
-# for CentOS/Debian/Ubuntu x86_64
+# for CentOS/Debian/Ubuntu x86_64，仅用于全新安装（会覆盖已有的 config.toml）
 mkdir -p /opt/ServerStatus && cd /opt/ServerStatus
 # apt install -y unzip / yum install -y unzip
 wget --no-check-certificate -qO one-touch.sh 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/one-touch.sh'
 bash -ex one-touch.sh
 # 部署完毕，打开 http://127.0.0.1:8080/ 或 http://<你的IP>:8080/
+# 服务以 ssr 用户运行，脚本会自动创建该用户并把 /opt/ServerStatus 交给它
 # 自定义部署可参照 scripts/one-touch.sh 脚本
 ```
 
-### 2.2 快速部署
+### 2.2 添加客户端
 
-👉 [快速部署](https://doc.ssr.rs/rapid_deploy)
+先在 `config.toml` 的 `hosts` 里为主机添加 `name` 和 `password`（或使用 `hosts_group` 分组注册），重启服务端后，在被监控的机器上以 root 执行：
 
-### 2.3 服务管理脚本
+```bash
+curl -sSLf "https://<你的域名>/i?uid=h1&pass=p1" | bash
+# 分组动态注册
+curl -sSLf "https://<你的域名>/i?gid=g1&pass=pp&alias=$(hostname)" | bash
+# 可选参数：vnstat=1 interval=3 weight=10 loc=us notify=0 ping=0 iface=eth0 ...，完整列表见 llms.txt
+```
+
+脚本会下载与服务端同版本的客户端，安装 `stat_client.service` 并启动。手动部署见 [4. 客户端说明](#4-客户端说明)。
+
+### 2.3 其它部署方式
+
+<details>
+  <summary>Docker / Railway / Heroku / 快速部署文档</summary>
+
+```bash
+# 🐳 docker 方式
+wget --no-check-certificate -qO docker-compose.yml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/docker-compose.yml'
+wget --no-check-certificate -qO config.toml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/config.toml'
+touch stats.json
+docker compose up -d
+```
+
+- 👉 [快速部署文档](https://doc.ssr.rs/rapid_deploy)
+- 懒得配置 `Nginx`，`SSL` 证书？试试 [在 Railway 部署 Server](https://github.com/zdz/ServerStatus-Rust/wiki/Railway)
+
+  [![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template/kzT46l?referralCode=pJYbdU)
+- [如何在 Heroku 上部署 Rust 版 ServerStatus 云探针](https://github.com/zdz/ServerStatus-Rust/blob/master/heroku/README.md)
+
+</details>
+
+### 2.4 服务管理脚本
 
 <details>
   <summary>服务管理脚本说明</summary>
@@ -224,20 +261,26 @@ help:
 
 </details>
 
-### 2.4 Railway 部署
-
-懒得配置 `Nginx`，`SSL` 证书？试试
-[在 Railway 部署 Server](https://github.com/zdz/ServerStatus-Rust/wiki/Railway)
-
-[![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template/kzT46l?referralCode=pJYbdU)
-
-### 2.5 Heroku 部署
-
-[如何在 Heroku 上部署 Rust 版 ServerStatus 云探针](https://github.com/zdz/ServerStatus-Rust/blob/master/heroku/README.md)
-
 ## 3. 服务端说明
 
 ### 3.1 配置文件 `config.toml`
+
+最少需要修改的配置：
+
+```toml
+# 管理后台账号；admin_pass 留空会随机生成，并打印在启动日志里
+jwt_secret = ""   # 使用 openssl rand -base64 16 生成，留空则每次重启都要重新登录
+admin_user = "admin"
+admin_pass = ""
+# 每台被监控的主机一条，密码请改成随机值
+hosts = [
+  {name = "h1", password = "p1", alias = "n1", location = "us"},
+]
+```
+
+<details>
+  <summary>完整配置说明</summary>
+
 ```toml
 # 侦听地址, ipv6 使用 [::]:9394
 grpc_addr = "0.0.0.0:9394"
@@ -246,8 +289,11 @@ http_addr = "0.0.0.0:8080"
 offline_threshold = 30
 
 # 管理员账号,不设置默认随机生成，用于登录管理后台 /#/admin
+jwt_secret = "" # 使用 openssl rand -base64 16 生成
 admin_user = ""
 admin_pass = ""
+# 管理后台 passkey 登录，填后台的 https 访问地址，留空不启用
+passkey_origin = ""
 
 # hosts 跟 hosts_group 两种配置模式任挑一种配置即可
 # name 主机唯一标识，不可重复，alias 为展示名
@@ -308,6 +354,8 @@ custom_tpl = """
 # wechat, email, webhook 等其它通知方式 配置详细见 config.toml
 ```
 
+</details>
+
 ### 3.2 服务端运行
 ```bash
 # systemd 方式， 参照 scripts/one-touch.sh 脚本 (推荐)
@@ -324,15 +372,55 @@ RUST_BACKTRACE=1 RUST_LOG=trace ./stat_server -c config.toml
 ./stat_server -c config.toml -t
 # 根据配置发送测试消息，验证通知是否生效
 ./stat_server -c config.toml --notify-test
-
-# 🐳 docker 方式
-wget --no-check-certificate -qO docker-compose.yml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/docker-compose.yml'
-wget --no-check-certificate -qO config.toml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/config.toml'
-touch stats.json
-docker-compose up -d
 ```
 
+### 3.3 管理后台与 Passkey
+
+- 地址 `http://<你的IP>:8080/#/admin`，使用 `admin_user` / `admin_pass` 登录，可查看节点技术参数和地图
+- 配置 `passkey_origin = "https://<你的域名>"` 后可注册并使用 Passkey 登录，必须是 https + 域名，已注册的公钥保存在 `passkeys.json`
+- 公网访问建议在 8080 前面套 https（nginx、Caddy 或 Cloudflare Tunnel）
+
 ## 4. 客户端说明
+
+```bash
+# 推荐使用 2.2 的一键安装；手动运行：
+./stat_client -a "http://127.0.0.1:8080/report" -u h1 -p p1
+# 或
+./stat_client -a "grpc://127.0.0.1:9394" -u h1 -p p1
+# 不同的主机可以运行相同的命令注册到同一组
+./stat_client -a "http://127.0.0.1:8080/report" -g g1 -p pp --alias "$(hostname)"
+# 全部参数
+./stat_client -h
+```
+
+<details>
+  <summary>常用参数说明</summary>
+
+所有参数都可以用环境变量设置（如 `SSR_ADDR`、`SSR_USER`、`SSR_PASS`、`SSR_GID`），systemd 中用 `EnvironmentFile=` 可以避免密码出现在进程列表里。
+
+```bash
+-a, --addr          # 上报地址，http 需要带 /report，grpc 形如 grpc://host:9394
+-u, --user / -p, --pass   # 主机名和密码，对应 config.toml 的 hosts
+-g, --gid / --alias # 分组动态注册的组 id 和展示名
+-n, --vnstat        # 使用 vnstat 统计月流量；--vnstat-mr 指定每月起始日 1-28
+--interval          # 上报间隔（秒），默认 1
+-w, --weight        # 排序加分，微调让主机靠前显示
+-t, --type / --location  # 主机类型、位置
+--ip-info           # 显示本机ip信息后立即退出
+--ip-source         # ip 信息源，ip-api.com / ip.sb / ipapi.co / myip.la / internetdata.io
+--sys-info          # 显示本机系统信息后立即退出
+--disable-extra     # 不上报系统信息和IP信息
+--disable-ping      # 停用三网延时和丢包率探测，--cm/--ct/--cu 可自定义探测地址
+--disable-tupd      # 不上报 tcp/udp/进程数/线程数
+--disable-notify    # 此主机不发告警
+-i, --iface         # 非空时，只统计指定网口
+-e, --exclude-iface # 排除指定网口，默认排除 "lo,docker,vnet,veth,vmbr,kube,br-"
+-6, --ipv6          # 仅 ipv6；-o, --online 手动指定在线类型 1:ipv4 2:ipv6 3:both
+--mtls / --tls-dir  # gRPC mTLS 及证书目录
+--proxy / --no-proxy      # 上报使用的代理
+-d, --debug         # 调试输出
+```
+</details>
 
 <details>
   <summary>系统版本&架构</summary>
@@ -350,70 +438,8 @@ docker-compose up -d
 
 </details>
 
-### 4.1 Rust 版 Client
-```bash
-# 公网环境建议 headscale/nebula 组网或走 https, 使用 nginx 对 server 套 ssl 和自定义 location /report
-# alpine linux 需要安装相关命令 apk add procps iproute2 coreutils
-# 如果 Rust 版客户端在你的系统无法使用，请切换到下面 4.2 Python 跨平台版本
-
-# systemd 方式， 参照 scripts/one-touch.sh 脚本 (推荐)
-
-# 💪 手动方式
-# Rust 版本 Client
-./stat_client -h
-./stat_client -a "http://127.0.0.1:8080/report" -u h1 -p p1
-# 或
-./stat_client -a "grpc://127.0.0.1:9394" -u h1 -p p1
-# 不同的主机可以运行相同的命令注册到同一组
-./stat_client -a "http://127.0.0.1:8080/report" -g g1 -p pp --alias "$(hostname)"
-
-# rust client 可用参数
-./stat_client -h
-OPTIONS:
-    -6, --ipv6                   ipv6 only, default:false
-    -a, --addr <ADDR>            [default: http://127.0.0.1:8080/report]
-        --alias <ALIAS>          alias for host [default: unknown]
-        --cm <CM_ADDR>           China Mobile probe addr [default: gd-cm-v4.ip.zstaticcdn.com:80]
-        --ct <CT_ADDR>           China Telecom probe addr [default: gd-ct-v4.ip.zstaticcdn.com:80]
-        --cu <CU_ADDR>           China Unicom probe addr [default: gd-cu-v4.ip.zstaticcdn.com:80]
-        --disable-extra          disable extra info report, default:false
-        --disable-notify         disable notify, default:false
-        --disable-ping           disable ping, default:false
-        --disable-tupd           disable t/u/p/d, default:false
-    -g, --gid <GID>              group id [default: ]
-    -h, --help                   Print help information
-        --ip-info                show ip info, default:false
-        --ip-source <IP_SOURCE>  ip info source [env: SSR_IP_SOURCE=] [default: ip-api.com]
-        --sys-info               show sys info, default:false
-        --json                   use json protocol, default:false
-        --location <LOCATION>    location [default: ]
-    -n, --vnstat                 enable vnstat, default:false
-        --vnstat-mr <VNSTAT_MR>  vnstat month rotate 1-28 [default: 1]
-    -p, --pass <PASS>            password [default: p1]
-    -t, --type <HOST_TYPE>       host type [default: ]
-    -u, --user <USER>            username [default: h1]
-    -V, --version                Print version information
-    -w, --weight <WEIGHT>        weight for rank [default: 0]
-
-# 一些参数说明
---ip-info       # 显示本机ip信息后立即退出，目前使用 ip-api.com 数据
---ip-source     # 指定 ip 信息源，ip-api.com / ip.sb / ipapi.co / myip.la / internetdata.io
---sys-info      # 显示本机系统信息后立即退出
---disable-extra # 不上报系统信息和IP信息
---disable-ping  # 停用三网延时和丢包率探测
---disable-tupd  # 不上报 tcp/udp/进程数/线程数，减少CPU占用
--w, --weight    # 排序加分，微调让主机靠前显示，无强迫症可忽略
--g, --gid       # 动态注册的组id
---alias         # 动态注册模式下，指定主机的展示名字
-# 总流量，网卡流量/网速统计
--i, --iface         # 非空时，只统计指定网口
--e, --exclude-iface # 排除指定网口，默认排除 "lo,docker,vnet,veth,vmbr,kube,br-"
-```
-
-### 4.2 Python 版 Client
-
 <details>
-  <summary> Python 版 Client 说明</summary>
+  <summary> Python 版 Client 说明（Rust 版无法运行时使用）</summary>
 
 ```bash
 # Python 版本 Client 依赖安装
@@ -446,7 +472,21 @@ python3 stat_client.py -a "http://127.0.0.1:8080/report" -u h1 -p p1 --interval 
 ```
 </details>
 
-## 5. 开启 `vnstat` 支持
+## 5. 运维与升级
+
+```bash
+# 状态与日志
+systemctl status stat_server stat_client
+journalctl -u stat_server -f
+# 查看主机上报情况
+curl -s http://127.0.0.1:8080/json/stats.json
+```
+
+- 升级服务端：先备份 `config.toml`、`stats.json`、`passkeys.json`，只替换 `stat_server` 二进制后重启；不要在已配置好的机器上重跑 `one-touch.sh`，它会覆盖 `config.toml`
+- 升级客户端：重新执行 2.2 的一键安装命令，或替换 `stat_client` 后重启
+- 服务以 `ssr` 用户运行：从旧版本（root 运行）升级后如遇 `Permission denied`，执行 `chown -R ssr:ssr /opt/ServerStatus`；`log_dir`、`tls_dir` 在 `/opt/ServerStatus` 之外的，需要自行 `chown` 并在 unit 中加 `ReadWritePaths=`
+
+## 6. 开启 `vnstat` 支持
 [vnstat](https://zh.wikipedia.org/wiki/VnStat) 是Linux下一个流量统计工具，开启 `vnstat` 后，`server` 完全依赖客户机的 `vnstat` 数据来显示月流量和总流量，优点是重启不丢流量数据。
 
 <details>
@@ -481,7 +521,7 @@ python3 stat_client.py -a "http://127.0.0.1:8080/report" -u h1 -p p1 -n
 ```
 </details>
 
-## 6. FAQ
+## 7. FAQ
 
 <details>
   <summary>如何使用自定义主题</summary>
@@ -520,17 +560,17 @@ server {
   <summary>如何源码编译</summary>
 
 ```bash
-#
-cargo install stat_server
-cargo install stat_client
-# or
 # 按提示安装 rust 编译器
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-yum install -y openssl-devel
+# 编译依赖 cmake 和 C++ 编译器（protobuf）
+apt install -y git cmake g++   # 或 yum install -y git cmake gcc-c++
 git clone https://github.com/zdz/ServerStatus-Rust.git
 cd ServerStatus-Rust
 cargo build --release
 # 编译好的文件目录 target/release
+
+# 修改了前端 ui/ 后，重新生成服务端内嵌的 web/
+cd ui && npm ci && npm run build
 ```
 </details>
 
@@ -558,14 +598,17 @@ OPTIONS:
 
 </details>
 
-## 7. 相关项目
+<details>
+  <summary>相关项目</summary>
+
 - https://github.com/BotoX/ServerStatus
 - https://github.com/cppla/ServerStatus
 - https://github.com/mojeda/ServerStatus
 - https://github.com/cokemine/ServerStatus-Hotaru
 - https://github.com/ToyoDAdoubiBackup/ServerStatus-Toyo
 
+</details>
+
 ## 8. 最后
 
     很高兴我的代码能跑在你的服务器上，如果对你有帮助的话，欢迎留下你的 star ⭐ 支持一下
-
