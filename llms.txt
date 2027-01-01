@@ -34,7 +34,7 @@ Pick one. All need root on a Linux host with systemd (except Docker).
    bash -ex one-touch.sh
    ```
    It unzips the latest release into `/opt/ServerStatus` (overwriting `config.toml` with the sample), installs both units and starts them. The sample client unit reports as `h1`/`p1` to `127.0.0.1:8080`: edit `/etc/systemd/system/stat_client.service` or stop it (`systemctl disable --now stat_client`) if the server host should not be monitored.
-2. Docker: download `docker-compose.yml` and `config.toml` into one directory, `touch stats.json`, then `docker compose up -d`. The image reads `/config.toml` and exposes 8080 and 9394.
+2. Docker: download `docker-compose.yml` and `config.toml` into one directory, `touch stats.json passkeys.json` (both must exist as files before the first start, or Docker creates directories), then `docker compose up -d`. The image reads `/config.toml` and exposes 8080 and 9394.
 3. Manual: unzip `server-<target>.zip` into `/opt/ServerStatus`, copy `systemd/stat_server.service` to `/etc/systemd/system/`, then:
    ```bash
    id -u ssr >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ssr

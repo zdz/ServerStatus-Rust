@@ -34,6 +34,7 @@ mod jwt;
 mod notifier;
 mod passkey;
 mod payload;
+mod ratelimit;
 mod stats;
 
 static G_CONFIG: OnceCell<crate::config::Config> = OnceCell::new();
@@ -239,10 +240,14 @@ async fn main() -> Result<(), anyhow::Error> {
     eprintln!("🚀 listening on http://{http_addr}");
 
     let listener = TcpListener::bind(&http_addr).await.unwrap();
-    axum::serve(listener, create_app_router())
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .unwrap();
+    // the peer address feeds the login rate limits (ratelimit::ClientIp)
+    axum::serve(
+        listener,
+        create_app_router().into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .unwrap();
 
     // Keep the traffic baselines of the last minute.
     if let Some(mgr) = G_STATS_MGR.get() {

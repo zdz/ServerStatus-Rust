@@ -188,7 +188,7 @@ curl -sSLf "https://<你的域名>/i?gid=g1&pass=pp&alias=$(hostname)" | bash
 # 🐳 docker 方式
 wget -qO docker-compose.yml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/docker-compose.yml'
 wget -qO config.toml 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/config.toml'
-touch stats.json
+touch stats.json passkeys.json
 docker compose up -d
 ```
 

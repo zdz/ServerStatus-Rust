@@ -23,13 +23,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use webauthn_rs::prelude::*;
 
 use crate::jwt::{self, AuthBody, Claims};
+use crate::ratelimit::{ClientIp, PASSKEY_STARTS};
 use crate::G_CONFIG;
 
 const STORE_FILE: &str = "passkeys.json";
 /// Seconds a started registration/login stays valid.
 const CHALLENGE_TTL: u64 = 300;
-/// Cap on outstanding challenges; login/start needs no auth.
-const MAX_PENDING: usize = 256;
+/// Caps on outstanding challenges. login/start needs no auth, so it gets its
+/// own budget and can't use up the slots that registration needs.
+const MAX_PENDING_LOGIN: usize = 256;
+const MAX_PENDING_REGISTER: usize = 16;
 const MAX_NAME_LEN: usize = 64;
 
 static MGR: OnceCell<Mgr> = OnceCell::new();
@@ -139,6 +142,7 @@ pub fn init() -> anyhow::Result<()> {
     let webauthn = build_webauthn(origin)?;
 
     let store = match fs::read_to_string(STORE_FILE) {
+        Ok(s) if s.trim().is_empty() => Store::default(),
         Ok(s) => serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("invalid {STORE_FILE}: {e}"))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Store::default(),
         Err(e) => return Err(anyhow::anyhow!("can't read {STORE_FILE}: {e}")),
@@ -162,7 +166,19 @@ impl Mgr {
         let mut pending = self.pending.lock().unwrap();
         let t = now();
         pending.retain(|_, (exp, _)| *exp > t);
-        if pending.len() >= MAX_PENDING {
+        let is_login = matches!(p, Pending::Login(_));
+        let (used, cap) = (
+            pending
+                .values()
+                .filter(|(_, q)| matches!(q, Pending::Login(_)) == is_login)
+                .count(),
+            if is_login {
+                MAX_PENDING_LOGIN
+            } else {
+                MAX_PENDING_REGISTER
+            },
+        );
+        if used >= cap {
             return Err(ApiError(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too many pending challenges".into(),
@@ -277,8 +293,15 @@ pub async fn delete(_claims: Claims, Path(id): Path<String>) -> ApiResult<serde_
     Ok(Json(json!({ "ok": true })))
 }
 
-pub async fn login_start() -> ApiResult<ChallengeBody<RequestChallengeResponse>> {
+pub async fn login_start(ClientIp(ip): ClientIp) -> ApiResult<ChallengeBody<RequestChallengeResponse>> {
     let m = mgr()?;
+    if !PASSKEY_STARTS.allowed(ip) {
+        return Err(ApiError(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many login attempts, try again later".into(),
+        ));
+    }
+    PASSKEY_STARTS.hit(ip);
     let creds: Vec<Passkey> = m
         .store
         .lock()

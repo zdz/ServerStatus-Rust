@@ -15,6 +15,7 @@ use serde_json::json;
 use std::fmt::Display;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::ratelimit::{ClientIp, PASSWORD_FAILURES};
 use crate::G_CONFIG;
 
 pub static KEYS: Lazy<Keys> = Lazy::new(|| {
@@ -33,9 +34,12 @@ fn signing_key(secret: &str, user: &str, pass: &str) -> Vec<u8> {
     [secret, user, pass].join("\0").into_bytes()
 }
 
-pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody>, AuthError> {
+pub async fn authorize(ClientIp(ip): ClientIp, Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody>, AuthError> {
     if payload.username.is_empty() || payload.password.is_empty() {
         return Err(AuthError::MissingCredentials);
+    }
+    if !PASSWORD_FAILURES.allowed(ip) {
+        return Err(AuthError::TooManyAttempts);
     }
 
     let mut auth_ok = false;
@@ -43,6 +47,8 @@ pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody
         auth_ok = cfg.admin_auth(&payload.username, &payload.password);
     }
     if !auth_ok {
+        PASSWORD_FAILURES.hit(ip);
+        warn!("admin login failed from {ip}");
         return Err(AuthError::WrongCredentials);
     }
     issue_token().map(Json)
@@ -101,6 +107,7 @@ pub struct AuthPayload {
 pub enum AuthError {
     WrongCredentials,
     MissingCredentials,
+    TooManyAttempts,
     TokenCreation,
     InvalidToken,
 }
@@ -145,6 +152,7 @@ impl IntoResponse for AuthError {
         let (status, error_message) = match self {
             AuthError::WrongCredentials => (StatusCode::UNAUTHORIZED, "Wrong credentials"),
             AuthError::MissingCredentials => (StatusCode::BAD_REQUEST, "Missing credentials"),
+            AuthError::TooManyAttempts => (StatusCode::TOO_MANY_REQUESTS, "Too many failed logins, try again later"),
             AuthError::TokenCreation => (StatusCode::INTERNAL_SERVER_ERROR, "Token creation error"),
             AuthError::InvalidToken => (StatusCode::FORBIDDEN, "Invalid token"),
         };
