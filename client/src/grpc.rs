@@ -49,6 +49,21 @@ pub async fn report(args: &Args, stat_base: &mut StatRequest) -> anyhow::Result<
 
     let addr = args.addr.replace("grpcs://", "https://");
 
+    // Reaching the server proves connectivity in its address family even
+    // where the google probes are blocked (campus networks, China). The HTTP
+    // path already does this; without it the panel hid all data (#356).
+    if let Some(a) = Url::parse(&addr)
+        .ok()
+        .and_then(|u| u.socket_addrs(|| None).ok())
+        .and_then(|v| v.into_iter().next())
+    {
+        if a.is_ipv4() {
+            stat_base.online4 = true;
+        } else {
+            stat_base.online6 = true;
+        }
+    }
+
     let endpoint: Endpoint = if args.mtls {
         // === mTLS 模式 ===
         let u = Url::parse(&addr)?;
