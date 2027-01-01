@@ -113,6 +113,8 @@ describe("extractLocatedHosts", () => {
       { ...base, name: "no-ip", ip_info: null },
       { ...base, name: "no-lat", ip_info: { query: "192.0.2.2" } },
       { ...base, name: "nan-lon", ip_info: { query: "192.0.2.3", lat: 10, lon: Number.NaN } },
+      { ...base, name: "out-of-range", ip_info: { query: "192.0.2.4", lat: 120, lon: 202 } },
+      { ...base, name: "zero", ip_info: { query: "192.0.2.5", lat: 0, lon: 0 } },
     ];
 
     const located = extractLocatedHosts(hosts);
@@ -144,6 +146,7 @@ describe("admin API client", () => {
     vi.stubGlobal("localStorage", createMemoryStorage());
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
+    clearStoredToken();
   });
 
   afterEach(() => {
@@ -210,6 +213,33 @@ describe("admin API client", () => {
     });
     expect(onUnauthorized).toHaveBeenCalledTimes(2);
     expect(getStoredToken()).toBeNull();
+  });
+
+  it("a late 401 for an old session keeps a newer login", async () => {
+    setStoredToken("tok-old");
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => (answer = r)));
+    const onUnauthorized = vi.fn();
+    const pending = getAdminStats(onUnauthorized);
+    setStoredToken("tok-new");
+    answer(jsonResponse({ error: "token expired" }, 401));
+    await expect(pending).rejects.toBeInstanceOf(AdminApiError);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(getStoredToken()).toBe("tok-new");
+  });
+
+  it("keeps the session in memory when localStorage refuses writes", async () => {
+    const broken = createMemoryStorage();
+    broken.setItem = () => {
+      throw new DOMException("quota", "QuotaExceededError");
+    };
+    vi.stubGlobal("localStorage", broken);
+    setStoredToken("tok-mem");
+    expect(getStoredToken()).toBe("tok-mem");
+    fetchMock.mockResolvedValueOnce(jsonResponse({ updated: 1, servers: [] }));
+    await getAdminStats();
+    const [, init] = fetchMock.mock.calls[0];
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer tok-mem");
   });
 
   it("covers passkey status, login, register, and delete endpoints", async () => {

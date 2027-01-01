@@ -23,16 +23,24 @@ export class AdminApiError extends Error {
   }
 }
 
+// The token also lives in memory, so a browser that refuses localStorage
+// (privacy mode, quota) still keeps the session for this page.
+let memoryToken: string | null = null;
+
 export function getStoredToken(): string | null {
   try {
     const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-    return token && token.trim().length > 0 ? token : null;
+    if (token && token.trim().length > 0) {
+      return token;
+    }
   } catch {
-    return null;
+    // fall back to the in-memory token
   }
+  return memoryToken;
 }
 
 export function setStoredToken(token: string): void {
+  memoryToken = token;
   try {
     localStorage.setItem(TOKEN_STORAGE_KEY, token);
   } catch {
@@ -41,6 +49,7 @@ export function setStoredToken(token: string): void {
 }
 
 export function clearStoredToken(): void {
+  memoryToken = null;
   try {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
   } catch {
@@ -87,8 +96,10 @@ async function requestJson<T>(
     headers["Content-Type"] = "application/json";
   }
 
+  let sentToken: string | null = null;
   if (config.auth) {
     const token = getStoredToken();
+    sentToken = token;
     if (!token) {
       clearStoredToken();
       config.onUnauthorized?.();
@@ -133,8 +144,12 @@ async function requestJson<T>(
   }
 
   if (config.auth && (res.status === 401 || res.status === 403)) {
-    clearStoredToken();
-    config.onUnauthorized?.();
+    // Only the session this request was sent with ends; a login that
+    // happened while it was in flight stays.
+    if (getStoredToken() === sentToken) {
+      clearStoredToken();
+      config.onUnauthorized?.();
+    }
     const message = extractApiErrorMessage(payload, "登录已过期，请重新登录");
     throw new AdminApiError(res.status, message);
   }

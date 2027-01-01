@@ -14,8 +14,10 @@ export function extractLocatedHosts(servers: AdminHostData[]): LocatedHost[] {
       ip &&
       typeof ip.lat === "number" &&
       typeof ip.lon === "number" &&
-      Number.isFinite(ip.lat) &&
-      Number.isFinite(ip.lon)
+      Math.abs(ip.lat) <= 90 &&
+      Math.abs(ip.lon) <= 180 &&
+      // clients send 0,0 when the GeoIP lookup had no coordinates
+      !(ip.lat === 0 && ip.lon === 0)
     ) {
       located.push({ host, lat: ip.lat, lon: ip.lon });
     }
