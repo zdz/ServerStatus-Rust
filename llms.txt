@@ -98,6 +98,7 @@ Every flag also reads an environment variable (`SSR_ADDR`, `SSR_USER`, `SSR_PASS
 - Check a host reports: `curl -s http://127.0.0.1:8080/json/stats.json | jq '.servers[] | {name, online4, online6, latest_ts}'`.
 - Upgrade the server: back up `/opt/ServerStatus/config.toml`, `stats.json`, `passkeys.json`; download the new `server-<target>.zip`, replace only `stat_server` (`unzip -o server-<target>.zip stat_server`), `chown ssr:ssr stat_server`, `systemctl restart stat_server`. Do not rerun one-touch.sh on a configured server: it overwrites `config.toml`.
 - Upgrade a client: rerun the `/i` one-liner (it fetches the server's version), or replace `stat_client` and restart. `bash status.sh -up -s|-c|-a` also upgrades binaries for installs made by status.sh.
+- Migrate an old install that runs as root with the password in `ExecStart` (units from before 1.9): back up the unit and binary; create `ssr`; write the password to `<dir>/client.env` as `SSR_PASS=<password>` (`chmod 600`, owner root, systemd reads it before dropping privileges); `chown -R ssr:ssr <dir>` and give `client.env` back to root; replace the unit with `systemd/stat_client.service` (or `stat_server.service`), keeping the old flags minus `-p`, the old paths and `EnvironmentFile=<dir>/client.env`; `systemctl daemon-reload`, restart, and check `ps -o user= -p $(systemctl show -p MainPID --value stat_client)` prints `ssr`. Install the new unit at the path `systemctl show -p FragmentPath stat_client` reports, so it doesn't leave an older copy in `/usr/lib/systemd/system` behind. On systemd older than 232 (CentOS 7 has 219), keep only the sandbox options it knows: `ProtectSystem=full`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, `RestrictAddressFamilies`, `SystemCallArchitectures`, `UMask`.
 - Remove a client: `systemctl disable --now stat_client`, delete the unit and `/opt/ServerStatus/stat_client`, remove the host from `config.toml`, restart the server.
 - Back up: `config.toml`, `stats.json`, `passkeys.json`, `tls/`.
 
@@ -120,6 +121,7 @@ Every flag also reads an environment variable (`SSR_ADDR`, `SSR_USER`, `SSR_PASS
 
 ## Optional
 
+- Screenshots: [dashboard](https://github.com/zdz/ServerStatus-Rust/blob/master/docs/screenshots/home.png), [admin nodes](https://github.com/zdz/ServerStatus-Rust/blob/master/docs/screenshots/admin-nodes.png), [admin map](https://github.com/zdz/ServerStatus-Rust/blob/master/docs/screenshots/admin-map.png)
 - [Third-party themes](https://github.com/zdz/ServerStatus-Rust#-主题): alternative dashboards reading `/json/stats.json`
 - [status.sh usage](https://github.com/zdz/ServerStatus-Rust#24-服务管理脚本): interactive install / upgrade / backup / restore
 - [Railway](https://github.com/zdz/ServerStatus-Rust/wiki/Railway) and [Heroku](https://github.com/zdz/ServerStatus-Rust/blob/master/heroku/README.md): server on PaaS; `stat_server --cloud` reads the whole config from the `SRV_CONF` environment variable

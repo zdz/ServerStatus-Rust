@@ -26,16 +26,11 @@
     </p>
 </div>
 
-<img width="1317" alt="image" src="https://user-images.githubusercontent.com/152173/206825541-6eaeb856-0c03-479a-b07e-006b60b41c02.png">
-<img width="1436" alt="image" src="https://user-images.githubusercontent.com/152173/165958225-25fc8fda-5798-42f8-bac5-72d778c0bab5.png">
+<img alt="面板首页" src="docs/screenshots/home.png">
 
-
-
-> [!TIP]
-> 🤖 **让 AI Agent 帮你部署运维**：本项目提供 [`llms.txt`](llms.txt)，包含部署、配置、添加主机、升级、排障的完整步骤。
-> 在 Claude Code、Codex、Cursor 等 agent 中直接说：
->
-> `阅读 https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/llms.txt ，在这台服务器上部署 ServerStatus-Rust 服务端，并给出 web1、web2 两台机器的客户端安装命令`
+| 管理后台 · 技术参数 | 管理后台 · 地图 |
+|-|-|
+| <img alt="管理后台技术参数" src="docs/screenshots/admin-nodes.png"> | <img alt="管理后台地图" src="docs/screenshots/admin-map.png"> |
 
 <h2>Table of Contents</h2>
 
@@ -79,7 +74,15 @@
 
 📚 完整文档迁移至 [doc.ssr.rs](https://doc.ssr.rs)
 |
-🤖 AI Agent 部署指南 [llms.txt](llms.txt)
+🤖 [AI Agent 部署指南](#-ai-agent-部署指南)
+
+### 🤖 AI Agent 部署指南
+
+> [!TIP]
+> 🤖 **让 AI Agent 帮你部署运维**：本项目提供 [`llms.txt`](llms.txt)，包含部署、配置、添加主机、升级、排障的完整步骤。
+> 在 Claude Code、Codex、Cursor 等 agent 中直接说：
+>
+> `阅读 https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/llms.txt ，在这台服务器上部署 ServerStatus-Rust 服务端，并给出 web1、web2 两台机器的客户端安装命令`
 
 ### 🍀 主题
 
@@ -141,6 +144,13 @@ ServerStatus-nezha 主题由 [@snowie2000](https://github.com/snowie2000) 修改
 
 </details>
 
+
+<details>
+  <summary>v1.8.x 版本主题</summary>
+
+<img width="1317" alt="image" src="https://user-images.githubusercontent.com/152173/206825541-6eaeb856-0c03-479a-b07e-006b60b41c02.png">
+<img width="1436" alt="image" src="https://user-images.githubusercontent.com/152173/165958225-25fc8fda-5798-42f8-bac5-72d778c0bab5.png">
+</details>
 
 <details>
   <summary>v1.5.7 版本主题</summary>
