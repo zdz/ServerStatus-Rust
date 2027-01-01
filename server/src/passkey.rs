@@ -120,18 +120,23 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+/// The WebAuthn setup for `passkey_origin`; also used by `-t`.
+pub fn build_webauthn(origin: &str) -> anyhow::Result<Webauthn> {
+    let url = Url::parse(origin).map_err(|e| anyhow::anyhow!("invalid passkey_origin `{origin}`: {e}"))?;
+    let rp_id = url
+        .domain()
+        .ok_or_else(|| anyhow::anyhow!("passkey_origin `{origin}` must use a domain name, not an IP"))?
+        .to_owned();
+    Ok(WebauthnBuilder::new(&rp_id, &url)?.rp_name("ServerStatus").build()?)
+}
+
 /// Sets up passkey login if `passkey_origin` is configured.
 pub fn init() -> anyhow::Result<()> {
     let cfg = G_CONFIG.get().unwrap();
     let Some(origin) = cfg.passkey_origin.as_deref().filter(|s| !s.is_empty()) else {
         return Ok(());
     };
-    let url = Url::parse(origin).map_err(|e| anyhow::anyhow!("invalid passkey_origin `{origin}`: {e}"))?;
-    let rp_id = url
-        .domain()
-        .ok_or_else(|| anyhow::anyhow!("passkey_origin `{origin}` must use a domain name, not an IP"))?
-        .to_owned();
-    let webauthn = WebauthnBuilder::new(&rp_id, &url)?.rp_name("ServerStatus").build()?;
+    let webauthn = build_webauthn(origin)?;
 
     let store = match fs::read_to_string(STORE_FILE) {
         Ok(s) => serde_json::from_str(&s).map_err(|e| anyhow::anyhow!("invalid {STORE_FILE}: {e}"))?,
@@ -180,9 +185,7 @@ impl Mgr {
 /// Writes the store via a temp file so a crash can't truncate it.
 fn save(store: &Store) -> Result<(), ApiError> {
     let data = serde_json::to_string_pretty(store).map_err(|e| ApiError::internal(e.to_string()))?;
-    let tmp = format!("{STORE_FILE}.tmp");
-    fs::write(&tmp, data)
-        .and_then(|()| fs::rename(&tmp, STORE_FILE))
+    crate::fsutil::write_atomic(STORE_FILE, data.as_bytes())
         .map_err(|e| ApiError::internal(format!("can't save {STORE_FILE}: {e}")))
 }
 

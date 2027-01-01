@@ -20,8 +20,18 @@ use crate::G_CONFIG;
 pub static KEYS: Lazy<Keys> = Lazy::new(|| {
     crate::crypto::install_providers();
     let cfg = G_CONFIG.get().unwrap();
-    Keys::new(cfg.jwt_secret.as_ref().unwrap().as_bytes())
+    Keys::new(&signing_key(
+        cfg.jwt_secret.as_deref().unwrap_or_default(),
+        cfg.admin_user.as_deref().unwrap_or_default(),
+        cfg.admin_pass.as_deref().unwrap_or_default(),
+    ))
 });
+
+/// The admin credentials are part of the key, so changing the admin user or
+/// password signs out every existing session, even with a fixed `jwt_secret`.
+fn signing_key(secret: &str, user: &str, pass: &str) -> Vec<u8> {
+    [secret, user, pass].join("\0").into_bytes()
+}
 
 pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody>, AuthError> {
     if payload.username.is_empty() || payload.password.is_empty() {
@@ -186,5 +196,21 @@ mod tests {
         tampered[last] = if tampered[last] == b'A' { b'B' } else { b'A' };
         let tampered = String::from_utf8(tampered).unwrap();
         assert!(decode::<Claims>(&tampered, &keys.decoding, &Validation::default()).is_err());
+    }
+
+    #[test]
+    fn password_change_revokes_tokens() {
+        crate::crypto::install_providers();
+        let old = Keys::new(&signing_key("fixed-secret", "admin", "old-pass"));
+        let claims = Claims {
+            sub: "dev@ssr.rs".to_owned(),
+            company: "Company".to_owned(),
+            exp: usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap() + 60,
+        };
+        let token = encode(&Header::default(), &claims, &old.encoding).unwrap();
+        let same = Keys::new(&signing_key("fixed-secret", "admin", "old-pass"));
+        assert!(decode::<Claims>(&token, &same.decoding, &Validation::default()).is_ok());
+        let new = Keys::new(&signing_key("fixed-secret", "admin", "new-pass"));
+        assert!(decode::<Claims>(&token, &new.decoding, &Validation::default()).is_err());
     }
 }

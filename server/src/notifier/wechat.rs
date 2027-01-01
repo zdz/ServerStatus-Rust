@@ -1,6 +1,6 @@
 #![deny(warnings)]
 use anyhow::Result;
-use log::{error, info};
+use log::info;
 use minijinja::{context, value::Serde};
 use reqwest;
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use tokio::time::Duration;
 
 use crate::jinja::{add_template, render_template};
-use crate::notifier::{get_tag, Event, HostStat, NOTIFIER_HANDLE};
+use crate::notifier::{check_status, get_tag, http_err, spawn_send, Event, HostStat};
 
 // https://qydev.weixin.qq.com/wiki/index.php?title=%E4%B8%BB%E5%8A%A8%E8%B0%83%E7%94%A8
 // https://qydev.weixin.qq.com/wiki/index.php?title=%E5%8F%91%E9%80%81%E6%8E%A5%E5%8F%A3%E8%AF%B4%E6%98%8E
@@ -59,56 +59,50 @@ impl crate::notifier::Notifier for WeChat {
         data.insert("corpsecret", self.config.corp_secret.clone());
 
         let http_client = self.http_client.clone();
-        let handle = NOTIFIER_HANDLE.lock().unwrap().as_ref().unwrap().clone();
         let agent_id = self.config.agent_id.clone();
-        handle.spawn(async move {
-            match http_client
+        spawn_send(KIND, async move {
+            // WeChat answers HTTP 200 and puts failures in errcode/errmsg.
+            let ok = |v: &serde_json::Value, what: &str| -> Result<()> {
+                if v["errcode"].as_i64().unwrap_or(0) != 0 {
+                    anyhow::bail!("wechat {what} failed: {} {}", v["errcode"], v["errmsg"]);
+                }
+                Ok(())
+            };
+
+            let resp = http_client
                 .post(TOKEN_URL)
                 .timeout(Duration::from_secs(5))
                 .json(&data)
                 .send()
                 .await
-            {
-                Ok(resp) => {
-                    info!("wechat get access token resp => {resp:?}");
-                    let json_res = resp.json::<HashMap<String, serde_json::Value>>().await;
-                    if let Ok(json_data) = json_res {
-                        if let Some(access_token) = json_data.get("access_token") {
-                            if let Some(token) = access_token.as_str() {
-                                let req_url =
-                                    format!("https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token={token}");
-                                let req_data = serde_json::json!({
-                                    "touser": "@all",
-                                    "agentid": agent_id,
-                                    "msgtype": "text",
-                                    "text": {
-                                        "content": text_content,
-                                    },
-                                    "safe": 0
-                                });
+                .map_err(http_err)?;
+            let v: serde_json::Value = serde_json::from_str(&check_status("wechat gettoken", resp).await?)?;
+            ok(&v, "gettoken")?;
+            let Some(token) = v["access_token"].as_str() else {
+                anyhow::bail!("wechat gettoken answered without access_token");
+            };
 
-                                match http_client
-                                    .post(&req_url)
-                                    .timeout(Duration::from_secs(5))
-                                    .json(&req_data)
-                                    .send()
-                                    .await
-                                {
-                                    Ok(resp) => {
-                                        info!("wechat send msg resp => {resp:?}");
-                                    }
-                                    Err(err) => {
-                                        error!("wechat send msg error => {err:?}");
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Err(err) => {
-                    error!("wechat get access_token error => {err:?}");
-                }
-            }
+            let req_url = format!("https://qyapi.weixin.qq.com/cgi-bin/message/send?access_token={token}");
+            let req_data = serde_json::json!({
+                "touser": "@all",
+                "agentid": agent_id,
+                "msgtype": "text",
+                "text": {
+                    "content": text_content,
+                },
+                "safe": 0
+            });
+            let resp = http_client
+                .post(&req_url)
+                .timeout(Duration::from_secs(5))
+                .json(&req_data)
+                .send()
+                .await
+                .map_err(http_err)?;
+            let v: serde_json::Value = serde_json::from_str(&check_status("wechat send", resp).await?)?;
+            ok(&v, "send")?;
+            info!("wechat send msg succ");
+            Ok(())
         });
 
         Ok(())
@@ -121,15 +115,14 @@ impl crate::notifier::Notifier for WeChat {
             context!(host => Serde(stat), config => Serde(&self.config), ip_info => Serde(&stat.ip_info), sys_info => Serde(&stat.sys_info)),
             true,
         )
-        .map(|content| match *e {
-            Event::NodeUp | Event::NodeDown => self.send_notify(content).unwrap(),
+        .and_then(|content| match *e {
+            Event::NodeUp | Event::NodeDown => self.send_notify(content),
             Event::Custom => {
                 info!("render.custom.tpl => {content}");
-                if !content.is_empty() {
+                if content.is_empty() {
+                    Ok(())
+                } else {
                     self.send_notify(format!("{}\n{}", self.config.title, content))
-                        .unwrap_or_else(|err| {
-                            error!("send_msg err => {err:?}");
-                        });
                 }
             }
         })

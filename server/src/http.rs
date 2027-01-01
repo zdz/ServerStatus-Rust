@@ -40,10 +40,6 @@ pub async fn admin_api(_claims: jwt::Claims, Path(path): Path<String>) -> Json<V
             let resp = G_STATS_MGR.get().unwrap().get_all_info().unwrap();
             return Json(resp);
         }
-        "config.json" => {
-            let resp = G_CONFIG.get().unwrap().to_json_value().unwrap();
-            return Json(resp);
-        }
         _ => {
             //
         }
@@ -90,7 +86,16 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
 
     // Every value below ends up unquoted in a shell script (and in a systemd
     // ExecStart line), so only accept characters with no meaning to the shell.
-    if let Some((k, _)) = params.iter().find(|(_, v)| !is_shell_safe(v)) {
+    // The probe addresses also take brackets for IPv6 ("[2400:3200::1]:80");
+    // they are only used inside double quotes.
+    let probe_safe = |v: &str| is_shell_safe(&v.replace(['[', ']'], ""));
+    if let Some((k, _)) = params.iter().find(|(k, v)| {
+        if matches!(k.as_str(), "cm" | "ct" | "cu") {
+            !probe_safe(v)
+        } else {
+            !is_shell_safe(v)
+        }
+    }) {
         return (
             StatusCode::BAD_REQUEST,
             format!("invalid characters in parameter `{k}`"),
@@ -242,6 +247,8 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
         let _ = write!(client_opts, r#" --ip-source "{ip_source}""#);
     }
 
+    // systemd expands `%` specifiers in ExecStart; `%%` is a literal %.
+    let unit_opts = client_opts.replace('%', "%%");
     jinja::render_template(
         KIND,
         "client-init.sh",
@@ -251,6 +258,7 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
             domain => domain, scheme => scheme,
             server_url => server_url, workspace => workspace,
             client_opts => client_opts,
+            unit_opts => unit_opts,
             pkg_version => env!("CARGO_PKG_VERSION"),
         ),
         false,
@@ -323,13 +331,14 @@ pub async fn report(auth::HostAuth(reporter): auth::HostAuth, req_header: Header
         return StatusCode::FORBIDDEN;
     }
 
-    if let Some(mgr) = G_STATS_MGR.get() {
-        if mgr.report(data).is_err() {
-            return StatusCode::BAD_REQUEST;
-        }
+    let Some(mgr) = G_STATS_MGR.get() else {
+        return StatusCode::SERVICE_UNAVAILABLE;
+    };
+    match mgr.report(data) {
+        Ok(()) => StatusCode::OK,
+        Err(crate::stats::ReportError::Invalid(_)) => StatusCode::BAD_REQUEST,
+        Err(crate::stats::ReportError::Busy) => StatusCode::SERVICE_UNAVAILABLE,
     }
-
-    StatusCode::OK
 }
 
 #[cfg(test)]

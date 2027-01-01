@@ -9,7 +9,6 @@ use once_cell::sync::OnceCell;
 use std::process;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::thread;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::runtime::Handle;
@@ -27,6 +26,7 @@ mod assets;
 mod auth;
 mod config;
 mod crypto;
+mod fsutil;
 mod grpc;
 mod http;
 mod jinja;
@@ -69,7 +69,7 @@ fn create_app_router() -> Router {
         .route("/api/admin/passkeys/register/start", post(passkey::register_start))
         .route("/api/admin/passkeys/register/finish", post(passkey::register_finish))
         .route("/api/admin/passkeys/{id}", delete(passkey::delete))
-        .route("/api/admin/{path}", get(http::admin_api)) // stats.json || config.json
+        .route("/api/admin/{path}", get(http::admin_api)) // stats.json
         // The UI uses history-mode routes: /admin is served by index.html too.
         .route("/admin", get(assets::index_handler))
         .route("/admin/", get(assets::index_handler))
@@ -120,7 +120,13 @@ async fn main() -> Result<(), anyhow::Error> {
 
     // config test
     if args.config_test {
-        if let Err(e) = config::test_from_file(&args.config) {
+        let checked = config::test_from_file(&args.config).and_then(|cfg| {
+            match cfg.passkey_origin.as_deref().filter(|s| !s.is_empty()) {
+                Some(origin) => passkey::build_webauthn(origin).map(|_| ()),
+                None => Ok(()),
+            }
+        });
+        if let Err(e) = checked {
             eprintln!("❌ {e:#}");
             process::exit(1);
         }
@@ -140,7 +146,14 @@ async fn main() -> Result<(), anyhow::Error> {
         config::from_file(&args.config)
     } {
         Ok(cfg) => {
-            debug!("{}", serde_json::to_string_pretty(&cfg).unwrap());
+            eprintln!("✨ admin_user: {}", cfg.admin_user.as_deref().unwrap_or_default());
+            // Only a generated password is printed; a configured one stays out of logs.
+            if cfg.admin_pass_generated {
+                eprintln!(
+                    "✨ admin_pass (random, set admin_pass to keep one): {}",
+                    cfg.admin_pass.as_deref().unwrap_or_default()
+                );
+            }
             G_CONFIG.set(cfg).unwrap();
         }
         Err(e) => {
@@ -185,12 +198,22 @@ async fn main() -> Result<(), anyhow::Error> {
     // init notifier end
 
     // notify test
+    // Waits for every channel and exits non-zero if any send failed.
     if args.notify_test {
+        notifier::start_test();
+        let mut all_ok = true;
         for notifier in &*notifies.lock().unwrap() {
             eprintln!("send test message to {}", notifier.kind());
-            notifier.notify_test().unwrap();
+            if let Err(err) = notifier.notify_test() {
+                eprintln!("❌ {}: {err:#}", notifier.kind());
+                all_ok = false;
+            }
         }
-        thread::sleep(Duration::from_millis(7000)); // TODO: wait
+        all_ok &= notifier::finish_test(Duration::from_secs(30)).await;
+        if !all_ok {
+            eprintln!("❌ some notifications failed, see above");
+            process::exit(1);
+        }
         eprintln!("Please check for notifications");
         process::exit(0);
     }
@@ -203,8 +226,14 @@ async fn main() -> Result<(), anyhow::Error> {
         process::exit(1);
     }
 
-    // serv grpc
-    tokio::spawn(async move { grpc::serv_grpc(cfg).await });
+    // serv grpc; without it no client can report, so a failure (bad
+    // address, missing TLS files, port taken) stops the server.
+    tokio::spawn(async move {
+        if let Err(err) = grpc::serv_grpc(cfg).await {
+            error!("grpc server failed: {err:#}");
+            process::exit(1);
+        }
+    });
 
     let http_addr = cfg.http_addr.clone();
     eprintln!("🚀 listening on http://{http_addr}");
@@ -214,6 +243,11 @@ async fn main() -> Result<(), anyhow::Error> {
         .with_graceful_shutdown(shutdown_signal())
         .await
         .unwrap();
+
+    // Keep the traffic baselines of the last minute.
+    if let Some(mgr) = G_STATS_MGR.get() {
+        mgr.save();
+    }
 
     Ok(())
 }

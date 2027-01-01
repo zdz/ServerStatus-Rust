@@ -1,6 +1,6 @@
 #![deny(warnings)]
 use anyhow::Result;
-use log::{error, info};
+use log::info;
 use minijinja::{context, value::Serde};
 use reqwest;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use tokio::time::Duration;
 
 use crate::jinja::{add_template, render_template};
-use crate::notifier::{get_tag, Event, HostStat, NOTIFIER_HANDLE};
+use crate::notifier::{check_status, get_tag, http_err, spawn_send, Event, HostStat};
 
 const KIND: &str = "tgbot";
 
@@ -57,23 +57,18 @@ impl crate::notifier::Notifier for TGBot {
         data.insert("text", html_content);
 
         let tg_url = self.tg_url.clone();
-        let handle = NOTIFIER_HANDLE.lock().unwrap().as_ref().unwrap().clone();
         let http_client = self.http_client.clone();
-        handle.spawn(async move {
-            match http_client
+        spawn_send(KIND, async move {
+            let resp = http_client
                 .post(&tg_url)
                 .timeout(Duration::from_secs(5))
                 .json(&data)
                 .send()
                 .await
-            {
-                Ok(resp) => {
-                    info!("tg send msg resp => {resp:?}");
-                }
-                Err(err) => {
-                    error!("tg send msg error => {err:?}");
-                }
-            }
+                .map_err(http_err)?;
+            check_status("telegram", resp).await?;
+            info!("tg send msg succ");
+            Ok(())
         });
 
         Ok(())
@@ -86,15 +81,14 @@ impl crate::notifier::Notifier for TGBot {
             context!(host => Serde(stat), config => Serde(&self.config), ip_info => Serde(&stat.ip_info), sys_info => Serde(&stat.sys_info)),
             true,
         )
-        .map(|content| match *e {
-            Event::NodeUp | Event::NodeDown => self.send_notify(content).unwrap(),
+        .and_then(|content| match *e {
+            Event::NodeUp | Event::NodeDown => self.send_notify(content),
             Event::Custom => {
                 info!("render.custom.tpl => {content}");
-                if !content.is_empty() {
+                if content.is_empty() {
+                    Ok(())
+                } else {
                     self.send_notify(format!("{}\n{}", self.config.title, content))
-                        .unwrap_or_else(|err| {
-                            error!("send_msg err => {err:?}");
-                        });
                 }
             }
         })

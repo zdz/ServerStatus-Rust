@@ -1,5 +1,5 @@
 #![deny(warnings)]
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::Local;
 use minijinja::{context, value::Serde};
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
 
 use crate::jinja::{add_template, render_template};
-use crate::notifier::{Event, HostStat, NOTIFIER_HANDLE};
+use crate::notifier::{spawn_send, Event, HostStat};
 
 const KIND: &str = "log";
 
@@ -60,24 +60,20 @@ impl crate::notifier::Notifier for Log {
             record.push('\n');
         }
 
-        let handle = NOTIFIER_HANDLE.lock().unwrap().as_ref().unwrap().clone();
-        handle.spawn(async move {
-            //
+        spawn_send(KIND, async move {
             let mut file = OpenOptions::new()
                 .create(true)
-                .write(true)
                 .append(true)
                 .open(&log_file)
                 .await
-                .unwrap_or_else(|_| panic!("can't create log `{log_file}"));
-
+                .with_context(|| format!("can't open log `{log_file}`"))?;
             file.write_all(record.as_bytes())
                 .await
-                .unwrap_or_else(|_| panic!("can't write log `{log_file}"));
-
+                .with_context(|| format!("can't write log `{log_file}`"))?;
             file.flush()
                 .await
-                .unwrap_or_else(|_| panic!("can't flush log `{log_file}"));
+                .with_context(|| format!("can't flush log `{log_file}`"))?;
+            Ok(())
         });
         Ok(())
     }
@@ -89,6 +85,6 @@ impl crate::notifier::Notifier for Log {
             context!(event => Serde(e), host => Serde(stat), config => Serde(&self.config), ip_info => Serde(&stat.ip_info), sys_info => Serde(&stat.sys_info)),
             true,
         )
-        .map(|content| self.send_notify(content).unwrap())
+        .and_then(|content| self.send_notify(content))
     }
 }

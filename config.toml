@@ -6,7 +6,7 @@ offline_threshold = 30
 
 # 开启 grpc TLS, 0:关闭 1: TLS 2: mTLS
 grpc_tls = 0
-# 证书最终路径 ${workspace}/${tls_dir}, 包含 server.pem, server.key 文件
+# 证书目录, 相对路径基于服务端工作目录, 包含 server.pem, server.key 文件 (mTLS 另需 ca.pem)
 tls_dir = "tls"
 
 # 管理员账号,不设置默认随机生成，用于登录管理后台 /admin
@@ -160,7 +160,7 @@ enabled = false
   timeout = 5 #s
   # 简单发送一个 json 对象，#{} 为 Object 对象, [] 为数组
   # 最终结果, 固定结构 [是否发送通知，结果对象]
-  script = """[true, #{config: config, event: event, host: host, ip_info: ip_info, sys_info:sys_info} ]"""
+  script = """[true, #{event: event, host: host, ip_info: ip_info, sys_info:sys_info} ]"""
 
   [[webhook.receiver]] # Discord
   enabled = false

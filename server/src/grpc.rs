@@ -1,5 +1,5 @@
 // #![allow(unused)]
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::str::FromStr;
 use tonic::{
     transport::{Certificate, Identity, Server, ServerTlsConfig},
@@ -37,16 +37,14 @@ impl ServerStatus for ServerStatusSrv {
             return Err(Status::permission_denied("credentials do not match the reported host"));
         }
 
-        if let Some(mgr) = G_STATS_MGR.get() {
-            match serde_json::to_value(request.get_ref()) {
-                Ok(v) => {
-                    let _ = mgr.report(v);
-                }
-                Err(err) => {
-                    error!("serde_json::to_value err => {err:?}");
-                }
-            }
-        }
+        let mgr = G_STATS_MGR
+            .get()
+            .ok_or_else(|| Status::unavailable("server is starting"))?;
+        let v = serde_json::to_value(request.get_ref()).map_err(|err| Status::invalid_argument(err.to_string()))?;
+        mgr.report(v).map_err(|err| match err {
+            crate::stats::ReportError::Invalid(_) => Status::invalid_argument(err.to_string()),
+            crate::stats::ReportError::Busy => Status::unavailable(err.to_string()),
+        })?;
 
         Ok(Response::new(server_status::Response {
             code: 0,
@@ -70,20 +68,27 @@ fn check_auth(mut req: Request<()>) -> Result<Request<()>, Status> {
 }
 
 pub async fn serv_grpc(cfg: &Config) -> anyhow::Result<()> {
-    let sock_addr = cfg.grpc_addr.parse().unwrap();
+    let sock_addr = cfg
+        .grpc_addr
+        .parse()
+        .with_context(|| format!("invalid grpc_addr `{}`", cfg.grpc_addr))?;
     let sss = ServerStatusSrv::default();
     let svc = ServerStatusServer::with_interceptor(sss, check_auth);
 
     if cfg.grpc_tls > 0 {
         let mut proto = " + TLS";
         let tls_dir = std::path::PathBuf::from_str(&cfg.tls_dir)?;
-        let cert = std::fs::read_to_string(tls_dir.join("server.pem"))?;
-        let key = std::fs::read_to_string(tls_dir.join("server.key"))?;
+        let read = |name: &str| {
+            let path = tls_dir.join(name);
+            std::fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()))
+        };
+        let cert = read("server.pem")?;
+        let key = read("server.key")?;
         let identity = Identity::from_pem(cert, key);
 
         let mut tls = ServerTlsConfig::new().identity(identity);
         if cfg.grpc_tls > 1 {
-            let ca = Certificate::from_pem(std::fs::read_to_string(tls_dir.join("ca.pem"))?);
+            let ca = Certificate::from_pem(read("ca.pem")?);
             tls = tls.client_ca_root(ca);
             proto = " + mTLS";
         }

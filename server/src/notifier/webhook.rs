@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tokio::time::Duration;
 
-use crate::notifier::{get_tag, Event, HostStat, NOTIFIER_HANDLE};
+use crate::notifier::{check_status, get_tag, http_err, spawn_send, Event, HostStat};
 
 const KIND: &str = "webhook";
 
@@ -22,6 +22,25 @@ pub struct Receiver {
     pub password: Option<String>,
     pub timeout: u32,
     pub script: String,
+}
+
+/// What a receiver script sees as `config`: no headers or credentials, so a
+/// script that sends `config` along cannot leak them.
+#[derive(Serialize)]
+struct ScriptConfig<'a> {
+    enabled: bool,
+    url: &'a str,
+    timeout: u32,
+}
+
+impl<'a> From<&'a Receiver> for ScriptConfig<'a> {
+    fn from(r: &'a Receiver) -> Self {
+        Self {
+            enabled: r.enabled,
+            url: &r.url,
+            timeout: r.timeout,
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize, Serialize, Clone)]
@@ -81,14 +100,13 @@ impl Webhook {
 
         o
     }
-    fn call_webhook(&self, r: &'static Receiver, content: String) {
+    fn call_webhook(&self, idx: usize, r: &'static Receiver, content: String) {
         if content.is_empty() {
             return;
         }
 
-        let handle = NOTIFIER_HANDLE.lock().unwrap().as_ref().unwrap().clone();
         let http_client = self.http_client.clone();
-        handle.spawn(async move {
+        spawn_send(KIND, async move {
             let mut http_client_builder = http_client
                 .post(&r.url)
                 .timeout(Duration::from_secs(r.timeout.into()))
@@ -104,18 +122,37 @@ impl Webhook {
                 }
             }
 
-            //
-            match http_client_builder.send().await {
-                Ok(resp) => {
-                    info!("webhook send msg resp => {resp:?}");
-                }
-                Err(err) => {
-                    error!("webhook send msg error => {err:?}");
-                }
-            }
+            let resp = http_client_builder.send().await.map_err(http_err)?;
+            check_status(&format!("receiver #{idx}"), resp).await?;
+            info!("webhook receiver #{idx} send msg succ");
+            Ok(())
         });
     }
 }
+impl Webhook {
+    fn run_script(&self, idx: usize, r: &'static Receiver, e: &Event, stat: &HostStat) -> Result<()> {
+        let mut scope = Scope::new();
+        scope.push("event", get_tag(e));
+        scope.push("host", to_dynamic(stat)?);
+        scope.push("config", to_dynamic(ScriptConfig::from(r))?);
+        scope.push("ip_info", to_dynamic(stat.ip_info.as_ref())?);
+        scope.push("sys_info", to_dynamic(stat.sys_info.as_ref())?);
+
+        let Some(ast) = self.ast_list[idx].as_ref() else {
+            return Ok(());
+        };
+        let res: Dynamic = self.engine.eval_ast_with_scope(&mut scope, ast)?;
+
+        // [notify, json_body/content]
+        if let Ok(v) = from_dynamic::<Array>(&res) {
+            if v.len() >= 2 && from_dynamic::<bool>(&v[0]).unwrap_or_default() {
+                self.call_webhook(idx, r, serde_json::to_string(&v[1]).unwrap_or_default());
+            }
+        }
+        Ok(())
+    }
+}
+
 impl crate::notifier::Notifier for Webhook {
     fn kind(&self) -> &'static str {
         KIND
@@ -140,31 +177,21 @@ impl crate::notifier::Notifier for Webhook {
         self.notify(&Event::NodeUp, &stat)
     }
 
+    // One receiver's failing script must not keep the others from sending.
     fn notify(&self, e: &Event, stat: &HostStat) -> Result<()> {
+        let mut failed = 0;
         for (idx, r) in self.config.receiver.iter().enumerate() {
             if !r.enabled {
                 continue;
             }
-
-            let mut scope = Scope::new();
-            scope.push("event", get_tag(e));
-            scope.push("host", to_dynamic(stat)?);
-            scope.push("config", to_dynamic(r)?);
-            scope.push("ip_info", to_dynamic(stat.ip_info.as_ref())?);
-            scope.push("sys_info", to_dynamic(stat.sys_info.as_ref())?);
-
-            let res: Dynamic = self
-                .engine
-                .eval_ast_with_scope(&mut scope, self.ast_list[idx].as_ref().unwrap())?;
-
-            // [notify, json_body/content]
-            if let Ok(v) = from_dynamic::<Array>(&res) {
-                if v.len() >= 2 && from_dynamic::<bool>(&v[0]).unwrap_or_default() {
-                    self.call_webhook(r, serde_json::to_string(&v[1]).unwrap_or_default());
-                }
+            if let Err(err) = self.run_script(idx, r, e, stat) {
+                error!("webhook receiver #{idx} script failed: {err:#}");
+                failed += 1;
             }
         }
-
+        if failed > 0 {
+            anyhow::bail!("{failed} webhook receiver script(s) failed");
+        }
         Ok(())
     }
 }

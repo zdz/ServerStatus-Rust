@@ -1,16 +1,16 @@
 #![deny(warnings)]
-use anyhow::Result;
+use anyhow::{Context, Result};
 use lettre::{
     message::{header, Mailboxes, MultiPart, SinglePart},
     transport::smtp::authentication::Credentials,
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
 };
-use log::{error, info};
+use log::info;
 use minijinja::{context, value::Serde};
 use serde::{Deserialize, Serialize};
 
 use crate::jinja::{add_template, render_template};
-use crate::notifier::{get_tag, Event, HostStat, NOTIFIER_HANDLE};
+use crate::notifier::{get_tag, spawn_send, Event, HostStat};
 
 const KIND: &str = "email";
 
@@ -48,11 +48,13 @@ impl crate::notifier::Notifier for Email {
     }
 
     fn send_notify(&self, html_content: String) -> Result<()> {
-        let mut builder = Message::builder()
-            .subject(self.config.subject.clone())
-            .from(format!("ServerStatus <{}>", self.config.username).parse().unwrap());
+        let mut builder = Message::builder().subject(self.config.subject.clone()).from(
+            format!("ServerStatus <{}>", self.config.username)
+                .parse()
+                .context("invalid email username")?,
+        );
 
-        let mailboxes: Mailboxes = self.config.to.parse().expect("Invalid email addresses");
+        let mailboxes: Mailboxes = self.config.to.parse().context("invalid email addresses in `to`")?;
         for mailbox in mailboxes.iter() {
             builder = builder.to(mailbox.clone());
         }
@@ -65,28 +67,21 @@ impl crate::notifier::Notifier for Email {
                         .body(html_content),
                 ),
             )
-            .unwrap();
+            .context("can't build the email")?;
 
         let creds = Credentials::new(self.config.username.clone(), self.config.password.clone());
 
         let smtp_server = self.config.server.clone();
-        let handle = NOTIFIER_HANDLE.lock().unwrap().as_ref().unwrap().clone();
-        handle.spawn(async move {
+        spawn_send(KIND, async move {
             let mailer: AsyncSmtpTransport<Tokio1Executor> =
                 AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(smtp_server.as_str())
-                    .unwrap()
+                    .context("invalid email server")?
                     .credentials(creds)
                     .build();
 
-            // Send the email
-            match mailer.send(email).await {
-                Ok(_) => {
-                    info!("Email sent successfully!");
-                }
-                Err(err) => {
-                    error!("Could not send email: {err:?}");
-                }
-            }
+            mailer.send(email).await.context("could not send email")?;
+            info!("Email sent successfully!");
+            Ok(())
         });
 
         Ok(())
@@ -99,15 +94,14 @@ impl crate::notifier::Notifier for Email {
             context!(host => Serde(stat), config => Serde(&self.config), ip_info => Serde(&stat.ip_info), sys_info => Serde(&stat.sys_info)),
             true,
         )
-        .map(|content| match *e {
-            Event::NodeUp | Event::NodeDown => self.send_notify(content).unwrap(),
+        .and_then(|content| match *e {
+            Event::NodeUp | Event::NodeDown => self.send_notify(content),
             Event::Custom => {
                 info!("render.custom.tpl => {content}");
-                if !content.is_empty() {
+                if content.is_empty() {
+                    Ok(())
+                } else {
                     self.send_notify(format!("{}\n{}", self.config.title, content))
-                        .unwrap_or_else(|err| {
-                            error!("send_msg err => {err:?}");
-                        });
                 }
             }
         })

@@ -1,7 +1,6 @@
 #![deny(warnings)]
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::HashMap;
 use std::env;
 use std::fs;
@@ -48,6 +47,9 @@ pub struct Host {
     pub last_network_in: u64,
     #[serde(skip_deserializing)]
     pub last_network_out: u64,
+    /// Billing period the two baselines above belong to (`stats::billing_period`).
+    #[serde(skip)]
+    pub network_period: Option<i32>,
 
     // user data
     #[serde(skip_serializing, skip_deserializing)]
@@ -147,6 +149,10 @@ pub struct Config {
 
     #[serde(skip_deserializing)]
     pub hosts_group_map: HashMap<String, HostGroup>,
+
+    /// `admin_pass` was empty and got a random value.
+    #[serde(skip)]
+    pub admin_pass_generated: bool,
 }
 
 /// Whose credentials a report was sent with.
@@ -191,19 +197,23 @@ impl Config {
         }
         false
     }
-
-    pub fn to_json_value(&self) -> Result<Value> {
-        serde_json::to_value(self).map_err(anyhow::Error::new)
-    }
-
-    // pub fn to_string(&self) -> Result<String> {
-    //     serde_json::to_string(&self).map_err(anyhow::Error::new)
-    // }
 }
 
 pub fn from_str(content: &str) -> Result<Config> {
     let mut o = toml::from_str::<Config>(content)?;
     o.hosts_map = HashMap::new();
+
+    // A repeated name used to let the later entry silently replace the earlier one.
+    for (idx, host) in o.hosts.iter().enumerate() {
+        if o.hosts[..idx].iter().any(|h| h.name == host.name) {
+            anyhow::bail!("duplicate host name `{}` in [[hosts]]", host.name);
+        }
+    }
+    for (idx, group) in o.hosts_group.iter().enumerate() {
+        if o.hosts_group[..idx].iter().any(|g| g.gid == group.gid) {
+            anyhow::bail!("duplicate gid `{}` in [[hosts_group]]", group.gid);
+        }
+    }
 
     for (idx, host) in o.hosts.iter_mut().enumerate() {
         host.pos = idx;
@@ -213,13 +223,14 @@ pub fn from_str(content: &str) -> Result<Config> {
         if host.monthstart < 1 || host.monthstart > 31 {
             host.monthstart = 1;
         }
-        host.weight = 10000_u64 - idx as u64;
+        // Earlier entries sort first; saturating so a long list can't wrap.
+        host.weight = 10000_u64.saturating_sub(idx as u64);
         o.hosts_map.insert(host.name.clone(), host.clone());
     }
 
     for (idx, group) in o.hosts_group.iter_mut().enumerate() {
         group.pos = idx;
-        group.weight = (10000 - (1 + idx) * 100) as u64;
+        group.weight = 10000_u64.saturating_sub((1 + idx as u64).saturating_mul(100));
         o.hosts_group_map.insert(group.gid.clone(), group.clone());
     }
 
@@ -238,13 +249,11 @@ pub fn from_str(content: &str) -> Result<Config> {
     }
     if o.admin_pass.as_deref().unwrap_or_default().is_empty() {
         o.admin_pass = Some(Uuid::new_v4().to_string());
+        o.admin_pass_generated = true;
     }
     if o.jwt_secret.as_deref().unwrap_or_default().is_empty() {
         o.jwt_secret = Some(Uuid::new_v4().to_string());
     }
-
-    eprintln!("✨ admin_user: {}", o.admin_user.as_deref().unwrap_or_default());
-    eprintln!("✨ admin_pass: {}", o.admin_pass.as_deref().unwrap_or_default());
 
     Ok(o)
 }
@@ -264,8 +273,24 @@ pub fn from_file(cfg: &str) -> Result<Config> {
     from_str(&read_file(cfg)?).with_context(|| format!("can't parse config file `{cfg}`"))
 }
 
+/// For `-t`: parses the file like a real start and checks what would make
+/// the start fail later (addresses, TLS files). Writes nothing.
 pub fn test_from_file(cfg: &str) -> Result<Config> {
-    toml::from_str::<Config>(&read_file(cfg)?).with_context(|| format!("can't parse config file `{cfg}`"))
+    let o = from_file(cfg)?;
+    o.grpc_addr
+        .parse::<std::net::SocketAddr>()
+        .with_context(|| format!("invalid grpc_addr `{}`", o.grpc_addr))?;
+    if o.grpc_tls > 0 {
+        let mut files = vec!["server.pem", "server.key"];
+        if o.grpc_tls > 1 {
+            files.push("ca.pem");
+        }
+        for f in files {
+            let path = std::path::Path::new(&o.tls_dir).join(f);
+            fs::File::open(&path).with_context(|| format!("can't read {}", path.display()))?;
+        }
+    }
+    Ok(o)
 }
 
 #[cfg(test)]
