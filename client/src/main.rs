@@ -189,6 +189,7 @@ pub struct Args {
 impl Args {
     #[must_use]
     pub fn skip_iface(&self, name: &str) -> bool {
+        let name = name.trim();
         if !self.iface.is_empty() {
             if self.iface.iter().any(|fa| name.eq(fa)) {
                 return false;
@@ -457,4 +458,17 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // names from /proc/net/dev are padded with spaces
+    #[test]
+    fn skip_iface_ignores_padding() {
+        let args = Args::parse_from(["stat_client", "-i", "eth0"]);
+        assert!(!args.skip_iface("  eth0"));
+        assert!(args.skip_iface("    lo"));
+    }
 }
