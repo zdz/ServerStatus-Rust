@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Collapsible, CollapsiblePanel } from "@ui-sdk/solid/collapsible";
 import {
@@ -12,7 +12,7 @@ import { CalendarIcon, ElectronicsIcon, ServerStackIcon } from "./Icons";
 import Loader from "./loader";
 import OnlineTag from "./OnlineTag";
 import OsIcon from "./osIcon";
-import type { HostData, ServerStatusProps } from "./payload";
+import type { FeedState, HostData, ServerStatusProps } from "./payload";
 import { OfflineIcon, PingBar, UsageBar } from "./UsageBar";
 import {
   bytes2human,
@@ -298,7 +298,7 @@ function ServerRow(props: {
                   <DetailRow label="交换分区">
                     <span>
                       {bytes2human(
-                        props.host.swap_used * (props.host.si ? 1000 : 1024),
+                        props.host.swap_used * 1024,
                         2,
                         props.host.si ? 1 : 0
                       )}
@@ -306,7 +306,7 @@ function ServerRow(props: {
                     <DetailSep />
                     <span class="text-[#57606a] dark:text-[#8b949e]">
                       {bytes2human(
-                        props.host.swap_total * (props.host.si ? 1000 : 1024),
+                        props.host.swap_total * 1024,
                         2,
                         props.host.si ? 1 : 0
                       )}
@@ -394,20 +394,56 @@ function ServerRow(props: {
   );
 }
 
-export function ServerTable(props: ServerStatusProps) {
+type ServerTableProps = ServerStatusProps & {
+  feed: FeedState;
+  staleAfterMs: number;
+};
+
+export function ServerTable(props: ServerTableProps) {
   const rows = createMemo(() => withUniqueKeys(props.servers));
   const tooltip = createTooltipController<string>();
   const lastUpdated = () =>
     props.updated > 0 ? formatDateTime(new Date(props.updated * 1000)) : "-";
 
+  // 每秒走一次的本机时钟，用来判断数据是否过期
+  const [now, setNow] = createSignal(Date.now());
+  onSettled(() => {
+    const clock = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(clock);
+  });
+  const staleSeconds = () =>
+    props.feed.loaded && now() - props.feed.lastOk > props.staleAfterMs
+      ? Math.floor((now() - props.feed.lastOk) / 1000)
+      : 0;
+
   return (
     <div class="w-full">
+      <Show when={staleSeconds() > 0}>
+        <p
+          role="status"
+          class="mb-2 mt-3 rounded-md border border-[#d4a72c] bg-[#fff8c5] px-3 py-2 text-[13px] text-[#6a4300] dark:border-[#bb8009] dark:bg-[#2d2305] dark:text-[#e3b341]"
+        >
+          数据已过期：{staleSeconds()} 秒没有从服务端拿到新数据，下表是最后更新时的状态，正在重试…
+        </p>
+      </Show>
       <div class="w-full">
         <Show
           when={props.servers.length > 0}
           fallback={
             <div class="flex justify-center py-12">
-              <Loader />
+              <Show
+                when={props.feed.loaded || props.feed.failing}
+                fallback={<Loader />}
+              >
+                <p
+                  role={props.feed.loaded ? "status" : "alert"}
+                  class="text-sm text-[#57606a] dark:text-[#8b949e]"
+                >
+                  {props.feed.loaded
+                    ? "暂无节点数据"
+                    : "无法获取节点数据，正在重试…"}
+                </p>
+              </Show>
             </div>
           }
         >

@@ -57,4 +57,14 @@ interface ServerStatusProps {
   servers: Array<HostData>;
 }
 
-export type { ServerStatusProps, HostData };
+/** 公开面板拉取 stats.json 的状态 */
+interface FeedState {
+  /** 至少成功拿到过一次数据 */
+  loaded: boolean;
+  /** 最近一次请求失败 */
+  failing: boolean;
+  /** 最近一次成功的本机时间（ms） */
+  lastOk: number;
+}
+
+export type { ServerStatusProps, HostData, FeedState };
