@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN" data-color-scheme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ServerStatus-Rust - 实时服务器状态监控与云探针</title>
+    <meta
+      name="description"
+      content="ServerStatus-Rust 轻量级云探针实时监控面板，实时展示服务器节点在线状态、IPv4/IPv6 协议、系统负载、月流量与总流量、CPU/内存/硬盘占用及电信联通移动三网延迟丢包。"
+    />
+    <meta
+      name="keywords"
+      content="ServerStatus,ServerStatus-Rust,ServerStatusRust,云探针,服务器监控,节点状态,三网延迟"
+    />
+    <meta name="author" content="ServerStatus-Rust" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="%THEME_COLOR_DARK%" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:site_name" content="ServerStatus-Rust" />
+    <meta
+      property="og:title"
+      content="ServerStatus-Rust - 实时服务器状态监控与云探针"
+    />
+    <meta
+      property="og:description"
+      content="实时展示服务器节点在线状态、IPv4/IPv6、负载、流量、CPU/内存/硬盘使用率与三网延迟丢包。"
+    />
+    <meta property="og:image" content="/favicon.png" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary" />
+    <meta
+      name="twitter:title"
+      content="ServerStatus-Rust - 实时服务器状态监控与云探针"
+    />
+    <meta
+      name="twitter:description"
+      content="轻量级云探针实时监控面板，监控服务器节点在线状态、负载、流量、资源占用及三网延迟。"
+    />
+    <meta name="twitter:image" content="/favicon.png" />
+
+    <!-- Icons & PWA -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.png" type="image/png" sizes="256x256" />
+    <link rel="apple-touch-icon" href="/favicon.png" />
+    <link rel="manifest" href="/manifest.json" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "ServerStatus-Rust",
+        "alternateName": ["ServerStatus", "ServerStatus 云探针"],
+        "description": "ServerStatus-Rust 轻量级云探针实时服务器状态监控面板，支持实时查看节点在线状态、负载、网络流量、CPU/内存/硬盘使用率与三网延迟。",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Linux, macOS, Windows, FreeBSD",
+        "inLanguage": "zh-CN",
+        "author": {
+          "@type": "Organization",
+          "name": "ServerStatus-Rust",
+          "url": "https://github.com/zdz/ServerStatus-Rust"
+        },
+        "sameAs": ["https://github.com/zdz/ServerStatus-Rust"]
+      }
+    </script>
+
+    <!-- Prevent theme flash (defaults to dark) -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("ssr-theme-color-scheme");
+          var scheme = saved === "light" ? "light" : "dark";
+          document.documentElement.setAttribute("data-color-scheme", scheme);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute(
+              "content",
+              scheme === "light" ? "%THEME_COLOR_LIGHT%" : "%THEME_COLOR_DARK%"
+            );
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <noscript>
+      <main
+        style="
+          max-width: 720px;
+          margin: 48px auto;
+          padding: 0 16px;
+          color: #e2e8f0;
+          font-family: system-ui, sans-serif;
+        "
+      >
+        <h1>ServerStatus-Rust 实时服务器监控面板</h1>
+        <p>
+          ServerStatus-Rust 是一款轻量级云探针，用于实时监控服务器在线状态、
+          IPv4/IPv6、系统负载、月流量与总流量、CPU/内存/硬盘占用及三网延迟。
+          请启用 JavaScript 以查看实时监控数据。
+        </p>
+        <p>
+          项目源码：
+          <a
+            href="https://github.com/zdz/ServerStatus-Rust"
+            style="color: #4ade80"
+            >https://github.com/zdz/ServerStatus-Rust</a
+          >
+        </p>
+      </main>
+    </noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/index.tsx"></script>
+  </body>
+</html>

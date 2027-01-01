@@ -13,6 +13,9 @@ tls_dir = "tls"
 jwt_secret = "" # 修改这个, 使用 openssl rand -base64 16 生成 secret
 admin_user = ""
 admin_pass = ""
+# 管理后台 passkey 登录，填后台的访问地址，必须是 https + 域名，如 "https://stat.example.com"，留空不启用
+# 已注册的 passkey（只有公钥）保存在运行目录的 passkeys.json
+passkey_origin = ""
 
 # hosts 跟 hosts_group 两种配置模式任挑一种配置即可
 # name 主机唯一标识，不可重复，alias 为展示名

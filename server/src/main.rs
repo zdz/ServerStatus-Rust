@@ -20,7 +20,7 @@ use tokio::signal;
 use axum::{
     http::{Method, Uri},
     response::IntoResponse,
-    routing::{get, post},
+    routing::{delete, get, post},
     Router,
 };
 use tower_http::cors::{Any, CorsLayer};
@@ -34,6 +34,7 @@ mod http;
 mod jinja;
 mod jwt;
 mod notifier;
+mod passkey;
 mod payload;
 mod stats;
 
@@ -63,6 +64,13 @@ fn create_app_router() -> Router {
         .route("/json/stats.json", get(http::get_stats_json)) // 兼容就旧主题
         // .route("/config.pub.json", get(http::get_site_config_json)) // TODO
         .route("/api/admin/authorize", post(jwt::authorize))
+        .route("/api/admin/passkey/status", get(passkey::status))
+        .route("/api/admin/passkey/login/start", post(passkey::login_start))
+        .route("/api/admin/passkey/login/finish", post(passkey::login_finish))
+        .route("/api/admin/passkeys", get(passkey::list))
+        .route("/api/admin/passkeys/register/start", post(passkey::register_start))
+        .route("/api/admin/passkeys/register/finish", post(passkey::register_finish))
+        .route("/api/admin/passkeys/{id}", delete(passkey::delete))
         .route("/api/admin/{path}", get(http::admin_api)) // stats.json || config.json
         // .route("/admin", get(assets::admin_index_handler))
         .route("/detail", get(http::get_detail))
@@ -140,6 +148,12 @@ async fn main() -> Result<(), anyhow::Error> {
             error!("{e:#}");
             process::exit(1);
         }
+    }
+
+    // passkey login (optional)
+    if let Err(err) = passkey::init() {
+        error!("{err:#}");
+        process::exit(1);
     }
 
     // init tpl

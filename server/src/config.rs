@@ -115,6 +115,8 @@ pub struct Config {
     pub admin_user: Option<String>,
     pub admin_pass: Option<String>,
     pub jwt_secret: Option<String>,
+    /// Admin UI address for passkey login, e.g. "https://stat.example.com".
+    pub passkey_origin: Option<String>,
 
     #[serde(default = "Default::default")]
     pub tgbot: notifier::tgbot::Config,

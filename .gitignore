@@ -20,6 +20,8 @@ target/
 
 certs
 stats.json
+passkeys.json
+passkeys.json.tmp
 tmp
 .prod
 sync.sh

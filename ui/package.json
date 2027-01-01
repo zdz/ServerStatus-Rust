@@ -1,0 +1,34 @@
+{
+  "name": "serverstatus-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:mock": "SSR_MOCK=1 vite",
+    "start": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^14.2.0",
+    "@solidjs/web": "^2.0.4",
+    "@ui-sdk/core": "0.1.0-beta.23",
+    "@ui-sdk/solid": "0.1.0-beta.23",
+    "leaflet": "^1.9.4",
+    "solid-js": "^2.0.4"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/leaflet": "^1.9.23",
+    "lucide": "^1.96.0",
+    "simple-icons": "^16.41.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "5.1.2"
+  }
+}

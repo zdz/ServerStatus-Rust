@@ -35,6 +35,11 @@ pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody
     if !auth_ok {
         return Err(AuthError::WrongCredentials);
     }
+    issue_token().map(Json)
+}
+
+/// Issues an admin token, after password or passkey login.
+pub fn issue_token() -> Result<AuthBody, AuthError> {
     let claims = Claims {
         sub: "dev@ssr.rs".to_owned(),
         company: "Company".to_owned(),
@@ -44,9 +49,7 @@ pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody
     };
     // Create the authorization token
     let token = encode(&Header::default(), &claims, &KEYS.encoding).map_err(|_| AuthError::TokenCreation)?;
-
-    // Send the authorized token
-    Ok(Json(AuthBody::new(token)))
+    Ok(AuthBody::new(token))
 }
 
 pub struct Keys {

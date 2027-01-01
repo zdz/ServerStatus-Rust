@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ssr-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#161b22" />
+      <stop offset="100%" stop-color="#0d1117" />
+    </linearGradient>
+    <radialGradient id="ssr-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3bd672" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#3bd672" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ssr-pulse" x1="10" y1="32" x2="54" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22c55e" />
+      <stop offset="55%" stop-color="#3bd672" />
+      <stop offset="100%" stop-color="#4ade80" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#ssr-bg)" stroke="#30363d" stroke-width="2" />
+  <circle cx="34" cy="32" r="24" fill="url(#ssr-glow)" />
+  <path
+    d="M11 34H20.5L26.5 16.5L35 47.5L41.5 31H47"
+    stroke="url(#ssr-pulse)"
+    stroke-width="5.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="50.5" cy="31" r="7" fill="#3bd672" fill-opacity="0.22" />
+  <circle cx="50.5" cy="31" r="3.8" fill="#4ade80" />
+</svg>
