@@ -126,14 +126,18 @@ impl crate::notifier::Notifier for Webhook {
         Ok(())
     }
 
+    // Runs each receiver's own script with a NodeUp event for a fake host,
+    // so the test request has the same format as a real notification
+    // (a plain-text body broke receivers that expect JSON, #332).
     fn notify_test(&self) -> Result<()> {
-        for r in &self.config.receiver {
-            if !r.enabled {
-                continue;
-            }
-            self.call_webhook(r, "❗ServerStatus test msg".into());
-        }
-        Ok(())
+        let stat = HostStat {
+            name: "test".into(),
+            alias: "ServerStatus test".into(),
+            location: "test".into(),
+            ..Default::default()
+        };
+        println!("webhook: running the receiver scripts with a NodeUp event for host `test`");
+        self.notify(&Event::NodeUp, &stat)
     }
 
     fn notify(&self, e: &Event, stat: &HostStat) -> Result<()> {
