@@ -166,7 +166,7 @@ ServerStatus-nezha 主题由 [@snowie2000](https://github.com/snowie2000) 修改
 
 ### 2.1 快速体验
 ```bash
-# for CentOS/Debian/Ubuntu x86_64，仅用于全新安装（会覆盖已有的 config.toml）
+# for CentOS/Debian/Ubuntu x86_64，用于全新安装（已有的 config.toml 会保留，但 stat_server / stat_client 两个 unit 会被示例覆盖）
 mkdir -p /opt/ServerStatus && cd /opt/ServerStatus
 # apt install -y unzip / yum install -y unzip
 wget -qO one-touch.sh 'https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/one-touch.sh'
@@ -492,7 +492,7 @@ journalctl -u stat_server -f
 curl -s http://127.0.0.1:8080/json/stats.json
 ```
 
-- 升级服务端：先备份 `config.toml`、`stats.json`、`passkeys.json`，只替换 `stat_server` 二进制后重启；不要在已配置好的机器上重跑 `one-touch.sh`，它会覆盖 `config.toml`
+- 升级服务端：先备份 `config.toml`、`stats.json`、`passkeys.json`，只替换 `stat_server` 二进制后重启；不要在已配置好的机器上重跑 `one-touch.sh`：它会保留 `config.toml`，但会用示例覆盖 `stat_server`、`stat_client` 两个 unit，客户端会变回示例的 `h1`、上报到 `127.0.0.1:8080`
 - 升级客户端：重新执行 2.2 的一键安装命令，或替换 `stat_client` 后重启
 - 服务以 `ssr` 用户运行：从旧版本（root 运行）升级后如遇 `Permission denied`，执行 `chown -R ssr:ssr /opt/ServerStatus`；`log_dir`、`tls_dir` 在 `/opt/ServerStatus` 之外的，需要自行 `chown` 并在 unit 中加 `ReadWritePaths=`
 

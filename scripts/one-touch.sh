@@ -23,7 +23,7 @@ test -s "${STAGE}/stat_server" && test -s "${STAGE}/stat_client"
 id -u ssr >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell "$(command -v nologin || echo /bin/false)" ssr
 chown -R ssr:ssr ${WORKSPACE}
 install -m 0755 "${STAGE}/stat_server" "${STAGE}/stat_client" ${WORKSPACE}/
-# 已有配置不覆盖（升级时重跑本脚本）
+# 已有配置不覆盖；但下面会用示例覆盖两个 unit，已配置好的机器不要重跑本脚本
 [ -f ${WORKSPACE}/config.toml ] || install -o ssr -g ssr -m 0600 "${STAGE}/config.toml" ${WORKSPACE}/config.toml
 
 # systemd service

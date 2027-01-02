@@ -18,6 +18,13 @@ export SSR_CN={{cn}}
 Info="\033[32m[info]\033[0m"
 Error="\033[31m[err]\033[0m"
 
+# The client is installed as a systemd service: on a host without systemd
+# (e.g. Alpine with OpenRC) stop before changing anything.
+if ! command -v systemctl > /dev/null 2>&1; then
+    printf "${Error} ssr-client-init: %s\n" "need 'systemctl' (command not found), this script only supports systemd" >&2
+    exit 1
+fi
+
 mkdir -p ${SSR_WORKSPACE}
 cd ${SSR_WORKSPACE}
 
@@ -85,7 +92,7 @@ function install_deps() {
 
         if [ -x "$(command -v apk 2>/dev/null)" ]; then
             apk update > /dev/null 2>&1
-            apk --no-cache add procps iproute2 coreutils ${need_deps} > /dev/null 2>&1
+            apk --no-cache add coreutils ${need_deps} > /dev/null 2>&1
         elif [ -x "$(command -v apt-get 2>/dev/null)" ]; then
             apt-get update -y > /dev/null 2>&1
             apt-get install -y  ${need_deps} > /dev/null 2>&1

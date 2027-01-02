@@ -51,7 +51,7 @@ hosts_group = [
   {gid = "silent", password = "pp", location = "🏡", type = "kvm", notify = false},
 ]
 # 动态注册模式下，无效数据清理间隔，默认 30s
-# 这个设置要比较通知间隔 notify_interval 大，不然收不到告警通知
+# 1.9.0 起掉线主机会先发出 NodeDown 再清理，不再需要大于 notify_interval
 group_gc = 30
 
 # !!! 一键部署如果没问题则不需要动，Server 会自行根据你的域名生成 server_url

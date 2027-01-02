@@ -33,7 +33,7 @@ Pick one. All need root on a Linux host with systemd (except Docker).
    wget -qO one-touch.sh https://raw.githubusercontent.com/zdz/ServerStatus-Rust/master/scripts/one-touch.sh
    bash -ex one-touch.sh
    ```
-   It unzips the latest release into `/opt/ServerStatus` (overwriting `config.toml` with the sample), installs both units and starts them. The sample client unit reports as `h1`/`p1` to `127.0.0.1:8080`: edit `/etc/systemd/system/stat_client.service` or stop it (`systemctl disable --now stat_client`) if the server host should not be monitored.
+   It unzips the latest release into `/opt/ServerStatus` (installing the sample `config.toml` only if none exists), installs both units (overwriting existing ones) and starts them. The sample client unit reports as `h1`/`p1` to `127.0.0.1:8080`: edit `/etc/systemd/system/stat_client.service` or stop it (`systemctl disable --now stat_client`) if the server host should not be monitored.
 2. Docker: download `docker-compose.yml` and `config.toml` into one directory, `touch stats.json passkeys.json` (both must exist as files before the first start, or Docker creates directories), then `docker compose up -d`. The image reads `/config.toml` and exposes 8080 and 9394.
 3. Manual: unzip `server-<target>.zip` into `/opt/ServerStatus`, copy `systemd/stat_server.service` to `/etc/systemd/system/`, then:
    ```bash
@@ -64,7 +64,7 @@ Minimum to change before exposing the server:
 - `server_url = "https://stat.example.com/report"`: only if the client installer at `/i` guesses the wrong public URL behind a proxy.
 - `workspace` (default `/opt/ServerStatus`): where `/i` installs clients.
 - Alerts: `[tgbot]`, `[wechat]`, `[email]`, `[[webhook.receiver]]` each with `enabled = true` plus credentials; templates use Jinja (`{{host.name}}`), webhooks use Rhai scripts. Test with `stat_server -c config.toml --notify-test`.
-- gRPC TLS: `grpc_tls = 1` (TLS) or `2` (mTLS), certs in `<workspace>/<tls_dir>`; `scripts/gen_certs.sh` makes test certs.
+- gRPC TLS: `grpc_tls = 1` (TLS) or `2` (mTLS), certs in `tls_dir` (a relative path is resolved against the server's working directory, `/opt/ServerStatus` in the unit; not `workspace`); `scripts/gen_certs.sh` makes test certs.
 
 Restart the server after every change: `systemctl restart stat_server`.
 
@@ -96,7 +96,7 @@ Every flag also reads an environment variable (`SSR_ADDR`, `SSR_USER`, `SSR_PASS
 
 - Status and logs: `systemctl status stat_server stat_client`, `journalctl -u stat_server -f`, `journalctl -u stat_client -f`.
 - Check a host reports: `curl -s http://127.0.0.1:8080/json/stats.json | jq '.servers[] | {name, online4, online6, latest_ts}'`.
-- Upgrade the server: back up `/opt/ServerStatus/config.toml`, `stats.json`, `passkeys.json`; download the new `server-<target>.zip`, replace only `stat_server` (`unzip -o server-<target>.zip stat_server`), `chown ssr:ssr stat_server`, `systemctl restart stat_server`. Do not rerun one-touch.sh on a configured server: it overwrites `config.toml`.
+- Upgrade the server: back up `/opt/ServerStatus/config.toml`, `stats.json`, `passkeys.json`; download the new `server-<target>.zip` and replace only `stat_server`, keeping it owned by root: `systemctl stop stat_server`, `unzip -o server-<target>.zip stat_server -d /tmp/ssr-up && install -m 0755 /tmp/ssr-up/stat_server /opt/ServerStatus/stat_server`, `systemctl start stat_server`. Do not rerun one-touch.sh on a configured server: it keeps `config.toml` but overwrites both units with the samples, so the client goes back to reporting as `h1` to `127.0.0.1:8080`.
 - Upgrade a client: rerun the `/i` one-liner (it fetches the server's version), or replace `stat_client` and restart. `bash status.sh -up -s|-c|-a` also upgrades binaries for installs made by status.sh.
 - Migrate an old install that runs as root with the password in `ExecStart` (units from before 1.9): back up the unit and binary; create `ssr`; write the password to `<dir>/client.env` as `SSR_PASS=<password>` (`chmod 600`, owner root, systemd reads it before dropping privileges); `chown -R ssr:ssr <dir>` and give `client.env` back to root; replace the unit with `systemd/stat_client.service` (or `stat_server.service`), keeping the old flags minus `-p`, the old paths and `EnvironmentFile=<dir>/client.env`; `systemctl daemon-reload`, restart, and check `ps -o user= -p $(systemctl show -p MainPID --value stat_client)` prints `ssr`. Install the new unit at the path `systemctl show -p FragmentPath stat_client` reports, so it doesn't leave an older copy in `/usr/lib/systemd/system` behind. On systemd older than 232 (CentOS 7 has 219), keep only the sandbox options it knows: `ProtectSystem=full`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, `RestrictAddressFamilies`, `SystemCallArchitectures`, `UMask`.
 - Remove a client: `systemctl disable --now stat_client`, delete the unit and `/opt/ServerStatus/stat_client`, remove the host from `config.toml`, restart the server.
